@@ -2412,6 +2412,12 @@ name = "lzma-rust2"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef1d73c59a56771343712b22ea5615092c612c16ba291c0979e3105dfeec4890"
+
+[[package]]
+name = "lzma-rust2"
+version = "0.26.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c7861572250348d13073a9035c6a83f3e583ec9a76a65ce92f338fe1107d8f5"
 dependencies = [
  "sha2 0.11.1",
 ]
@@ -3524,7 +3530,7 @@ dependencies = [
  "flate2",
  "libc",
  "lzfse_rust",
- "lzma-rust2",
+ "lzma-rust2 0.26.0",
  "md-5",
  "ntfs",
  "plist",
@@ -3774,7 +3780,7 @@ dependencies = [
  "crc32fast",
  "flate2",
  "js-sys",
- "lzma-rust2",
+ "lzma-rust2 0.25.0",
  "wasm-bindgen",
 ]
 
