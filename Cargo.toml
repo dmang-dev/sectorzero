@@ -44,7 +44,7 @@ tempfile = "3"
 # Compressed images: .xz and .7z (Apache-2.0, pure Rust), .zst (BSD-3-Clause, the reference
 # C library), .bz2 (MIT OR Apache-2.0, pure-Rust libbz2-rs-sys).
 lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "encoder", "optimization", "xz"] }
-sevenz-rust2 = { version = "0.25", default-features = false, features = ["compress", "util", "bzip2", "deflate"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "util", "bzip2", "deflate"] }
 zstd = { version = "0.14", default-features = false }
 bzip2 = "0.6"
 # Apple disk images: XML property lists (MIT) and LZFSE chunks (MIT OR Apache-2.0, pure Rust).
