@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """File trees for the UDF cross-check (.github/oracle/udf.sh, udf_windows.ps1).
 
-  udf_tree.py populate DIR [--small] [--no-links]   fill DIR with test files
+  udf_tree.py populate DIR [--small|--tiny] [--no-links]   fill DIR with test files
   udf_tree.py fragment DIR N                        two files written in alternating chunks
   udf_tree.py manifest DIR OUT.json                 sizes, SHA-256, link targets, times
   udf_tree.py compare REF GOT [--no-times]          GOT (s0's extraction) must match REF
@@ -27,11 +27,15 @@ def write(path, data, mtime=None):
         os.utime(path, (mtime, mtime))
 
 
-def populate(root, small=False, links=True):
+def populate(root, small=False, links=True, tiny=False):
     rnd = random.Random(20261224)
-    # Sizes around block boundaries (512, 2048, 4096) and larger files.
-    sizes = [0, 1, 100, 511, 512, 513, 2047, 2048, 2049, 4095, 4096, 4097, 65536, 100000]
-    sizes += [1 << 20, 3 * (1 << 20) + 17] if not small else [300000]
+    # Sizes around block boundaries (512, 2048, 4096) and larger files. --tiny keeps the
+    # samples kept in the repository small.
+    if tiny:
+        sizes = [0, 1, 511, 512, 513, 2047, 2048, 2049, 4097, 20000]
+    else:
+        sizes = [0, 1, 100, 511, 512, 513, 2047, 2048, 2049, 4095, 4096, 4097, 65536, 100000]
+        sizes += [1 << 20, 3 * (1 << 20) + 17] if not small else [300000]
     for i, n in enumerate(sizes):
         write(os.path.join(root, "sizes", f"size-{n}.bin"), rnd.randbytes(n), TIMES[i % len(TIMES)])
     write(os.path.join(root, "readme.txt"), b"SectorZero UDF oracle\n", TIMES[0])
@@ -46,7 +50,7 @@ def populate(root, small=False, links=True):
     write(os.path.join(deep, "deep.txt"), b"deep\n", TIMES[2])
     os.makedirs(os.path.join(root, "empty"), exist_ok=True)
     # A folder with many entries, so it takes several blocks.
-    count = 300 if small else 2000
+    count = 300 if small or tiny else 2000
     for i in range(count):
         write(os.path.join(root, "many", f"file-{i:05d}.txt"), f"{i}\n".encode(), TIMES[3])
     if links and hasattr(os, "symlink"):
@@ -144,7 +148,7 @@ def compare(ref, got, times=True):
 def main(argv):
     cmd = argv[1]
     if cmd == "populate":
-        populate(argv[2], "--small" in argv, "--no-links" not in argv)
+        populate(argv[2], "--small" in argv, "--no-links" not in argv, "--tiny" in argv)
     elif cmd == "fragment":
         fragment(argv[2], int(argv[3]))
     elif cmd == "manifest":

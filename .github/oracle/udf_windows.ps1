@@ -43,7 +43,7 @@ function Test-Revision([string]$rev, [string]$extra = '', [switch]$Fragment, [sw
         Invoke-Diskpart "$name-drop" @("select vdisk file=`"$vhd`"", 'detach vdisk', 'exit') | Out-Null
         return
     }
-    if ($Sample) { python $Tree populate 'U:\' --no-links --small } else { python $Tree populate 'U:\' --no-links }
+    if ($Sample) { python $Tree populate 'U:\' --no-links --tiny } else { python $Tree populate 'U:\' --no-links }
     if ($Fragment) { python $Tree fragment 'U:\' 300 }
     Invoke-Diskpart "$name-detach" @("select vdisk file=`"$vhd`"", 'detach vdisk', 'exit') | Out-Null
     Invoke-Diskpart "$name-ro" @(

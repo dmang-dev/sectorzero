@@ -136,7 +136,7 @@ linux() {
     truncate -s "${5}M" "$1.img"
     mkudffs --media-type="$2" --udfrev="$3" --blocksize="$4" --label="SZ $1" "$1.img" > /dev/null &&
       sudo mount -t udf -o loop,rw "$1.img" mnt && {
-      sudo python3 "$TREE" populate mnt --small
+      sudo python3 "$TREE" populate mnt --tiny
       sudo umount mnt
       sudo mount -t udf -o loop,ro,unhide "$1.img" mnt
       python3 "$TREE" manifest mnt "samples/$1.json"
@@ -146,8 +146,13 @@ linux() {
   }
   sample linux-201 hd 2.01 512 4
   sample linux-sparable cdrw 1.50 2048 6
-  cp bridge.iso samples/bridge.iso
-  python3 "$TREE" manifest src samples/bridge.json
+  # The bridge sample, from a tiny tree.
+  python3 "$TREE" populate tiny --tiny --no-links
+  genisoimage -quiet -udf -J -R -V "SZ BRIDGE" -o tiny-bridge.iso tiny 2>> out/genisoimage.log &&
+    sudo mount -t udf -o loop,ro,unhide tiny-bridge.iso mnt &&
+    python3 "$TREE" manifest mnt samples/bridge.json &&
+    sudo umount mnt &&
+    gzip -9 -c tiny-bridge.iso > samples/bridge.iso.gz
 }
 
 macos() {
@@ -164,14 +169,46 @@ macos() {
     check "$name.iso" mnt
     hdiutil detach -quiet "$dev" || hdiutil detach -quiet -force "$dev"
   done
+  # newfs_udf formats a blank image with a given revision; if macOS mounts it writable, it
+  # is filled and checked like the others.
+  for rev in 1.50 2.00 2.01 2.50 2.60; do
+    name=newfs-${rev/./}
+    hdiutil create -quiet -size 64m -layout NONE -type UDIF "$name.dmg" > /dev/null 2>&1 ||
+      { bad "$name: hdiutil create"; continue; }
+    dev=$(hdiutil attach -nomount -nobrowse "$name.dmg" | head -1 | cut -f1 | tr -d ' ')
+    if ! newfs_udf -r "$rev" -v "SZ $rev" "${dev/disk/rdisk}" > "out/$name.newfs" 2>&1; then
+      echo "note: newfs_udf -r $rev: $(tail -1 "out/$name.newfs")"
+      hdiutil detach -quiet "$dev"
+      continue
+    fi
+    hdiutil detach -quiet "$dev"
+    dev=$(hdiutil attach -nobrowse -mountpoint "$W/mnt" "$name.dmg" | head -1 | cut -f1 | tr -d ' ')
+    if touch mnt/.rw-test 2> /dev/null; then
+      rm -f mnt/.rw-test
+      python3 "$TREE" populate mnt --small
+      hdiutil detach -quiet "$dev" || hdiutil detach -quiet -force "$dev"
+      dev=$(hdiutil attach -nobrowse -readonly -mountpoint "$W/mnt" "$name.dmg" | head -1 | cut -f1 | tr -d ' ')
+      check "$name.dmg" mnt
+    else
+      echo "note: $name mounts read-only; checking it empty"
+      check_info "$name (empty)" "UDF" "$name.dmg"
+    fi
+    hdiutil detach -quiet "$dev" || hdiutil detach -quiet -force "$dev"
+  done
+
   # A bridge disc: UDF, ISO 9660 and Joliet.
   hdiutil makehybrid -quiet -udf -iso -joliet -o mac-bridge.iso src > out/mac-bridge.make 2>&1 ||
     bad "mac-bridge: makehybrid: $(tail -1 out/mac-bridge.make)"
   NOTIMES=--no-times check mac-bridge.iso src
   check_info "mac-bridge" "\+ ISO 9660" mac-bridge.iso
   check_info "mac-bridge as ISO 9660" "file system +ISO 9660" mac-bridge.iso --volume iso9660
-  cp mac-250.iso samples/mac-250.iso 2> /dev/null
-  python3 "$TREE" manifest src samples/mac.json
+  # The sample: a makehybrid disc from a tiny tree, with a manifest of the mount.
+  python3 "$TREE" populate tiny --tiny
+  hdiutil makehybrid -quiet -udf -udf-volume-name "SZ MAC" -o tiny-mac.iso tiny &&
+    dev=$(hdiutil attach -nobrowse -readonly -mountpoint "$W/mnt" tiny-mac.iso | head -1 | cut -f1 | tr -d ' ') &&
+    python3 "$TREE" manifest mnt samples/mac.json &&
+    hdiutil detach -quiet "$dev" &&
+    gzip -9 -c tiny-mac.iso > samples/mac.iso.gz
 }
 
 case "$(uname)" in
