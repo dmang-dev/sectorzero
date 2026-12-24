@@ -134,7 +134,7 @@ impl Image {
                 self.window().read_at(0, &mut s)?;
                 partition::fs_of(&s)
             }
-            (Layout::Iso, _) => Some("ISO 9660"),
+            (Layout::Iso, _) => Some(self.disc_fs()),
             (_, Some(p)) => p.fs,
             _ => None,
         };
@@ -160,11 +160,20 @@ impl Image {
     /// The file system of the selected volume ("FAT", "exFAT", "ext4", …).
     fn fs_name(&self) -> Result<Option<&'static str>> {
         if matches!(self.layout, Layout::Iso) {
-            return Ok(Some("ISO 9660"));
+            return Ok(Some(self.disc_fs()));
         }
         let mut head = vec![0u8; 2048];
         self.window().read_at(0, &mut head)?;
         Ok(partition::fs_of(&head))
+    }
+
+    /// The file system read from a disc image: UDF when there is one, else ISO 9660.
+    fn disc_fs(&self) -> &'static str {
+        if crate::udf::present(&mut self.window()) {
+            "UDF"
+        } else {
+            "ISO 9660"
+        }
     }
 
     /// Whether the selected volume holds ext2/3/4.
