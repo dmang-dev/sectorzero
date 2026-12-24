@@ -67,7 +67,11 @@ const MAX_AED: usize = 65536;
 /// Largest folder read into memory.
 const MAX_DIR: u64 = 256 << 20;
 
+#[track_caller]
 fn damaged() -> Error {
+    if std::env::var_os("SZ_UDF_DEBUG").is_some() {
+        eprintln!("udf: damaged at {}", std::panic::Location::caller());
+    }
     Error::Invalid("damaged UDF volume".into())
 }
 
@@ -290,7 +294,9 @@ pub(crate) fn recognized(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool)
             b"NSR02" | b"NSR03" if in_bea => return true,
             b"TEA01" => in_bea = false,
             b"CD001" | b"CDW02" | b"BOOT2" => {}
-            _ if b == [0; 7] => {}
+            // The sequence starts at byte 32768 itself; empty slots only come between
+            // descriptors of a volume with blocks larger than 2048 bytes.
+            _ if b == [0; 7] && i > 0 => {}
             _ => return false,
         }
     }

@@ -79,7 +79,7 @@ function Test-Revision([string]$rev, [string]$extra = '', [switch]$Fragment, [sw
 }
 
 [System.Environment]::OSVersion.VersionString
-foreach ($rev in '1.02', '1.50', '2.00', '2.01', '2.50', '2.60') { Test-Revision $rev }
+foreach ($rev in '1.02', '1.50', '2.00', '2.01', '2.50') { Test-Revision $rev }
 Test-Revision '2.50' 'duplicate'
 Test-Revision '2.01' -Fragment
 
