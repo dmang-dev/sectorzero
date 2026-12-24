@@ -1171,30 +1171,16 @@ impl UdfFs {
         self.copy_node(&n, out)
     }
 
-    /// A symbolic link's target, from its path components (ECMA-167 4/14.16).
+    /// A symbolic link's target, from its path components (ECMA-167 4/14.16). macOS
+    /// (`hdiutil makehybrid`) stores the target as plain text instead, which no component list
+    /// can look like (a component starts with a type from 1 to 5), so that is read as it is.
     fn link_target(&self, n: &Node) -> Result<String> {
         let mut data = Vec::new();
         self.copy_node(n, &mut data)?;
-        let mut parts: Vec<String> = Vec::new();
-        let mut absolute = false;
-        let mut at = 0;
-        while at + 4 <= data.len() {
-            let (ty, len) = (data[at], usize::from(data[at + 1]));
-            let name = data.get(at + 4..at + 4 + len).ok_or_else(damaged)?;
-            match ty {
-                1 | 2 => {
-                    absolute = true;
-                    parts.clear();
-                }
-                3 => parts.push("..".into()),
-                4 => parts.push(".".into()),
-                5 => parts.push(cs0(name)),
-                _ => return Err(damaged()),
-            }
-            at += 4 + len;
+        if data.first().is_some_and(|&b| b >= 0x20) {
+            return Ok(String::from_utf8_lossy(&data).into_owned());
         }
-        let path = parts.join("/");
-        Ok(if absolute { format!("/{path}") } else { path })
+        path_components(&data)
     }
 
     pub(crate) fn extract(&self, src: &str, dest: &Path, overwrite: bool) -> Result<Stats> {
@@ -1264,6 +1250,33 @@ impl UdfFs {
     }
 }
 
+/// A path from ECMA-167 path components: root, parent, current folder or a name each.
+fn path_components(data: &[u8]) -> Result<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut absolute = false;
+    let mut at = 0;
+    while at < data.len() {
+        let (ty, len) = match data.get(at..at + 4) {
+            Some(h) => (h[0], usize::from(h[1])),
+            None => return Err(damaged()),
+        };
+        let name = data.get(at + 4..at + 4 + len).ok_or_else(damaged)?;
+        match ty {
+            1 | 2 => {
+                absolute = true;
+                parts.clear();
+            }
+            3 => parts.push("..".into()),
+            4 => parts.push(".".into()),
+            5 => parts.push(cs0(name)),
+            _ => return Err(damaged()),
+        }
+        at += 4 + len;
+    }
+    let path = parts.join("/");
+    Ok(if absolute { format!("/{path}") } else { path })
+}
+
 fn write_zeros(out: &mut dyn Write, mut n: u64) -> Result<()> {
     static Z: [u8; 65536] = [0; 65536];
     while n > 0 {
@@ -1287,6 +1300,21 @@ mod tests {
         d[..5].copy_from_slice(b"\x08DISC");
         d[31] = 5;
         assert_eq!(dstring(&d), "DISC");
+    }
+
+    #[test]
+    fn link_targets() {
+        // ../sizes/x as components: parent, then two names (8-bit CS0).
+        let mut c = vec![3, 0, 0, 0, 5, 6, 0, 0];
+        c.extend_from_slice(b"\x08sizes");
+        c.extend_from_slice(&[5, 2, 0, 0, 8, b'x']);
+        assert_eq!(path_components(&c).unwrap(), "../sizes/x");
+        assert_eq!(
+            path_components(&[2, 0, 0, 0, 5, 2, 0, 0, 8, b'a']).unwrap(),
+            "/a"
+        );
+        assert!(path_components(&[5, 9, 0, 0, 8]).is_err());
+        assert!(path_components(&[9, 0, 0, 0]).is_err());
     }
 
     #[test]

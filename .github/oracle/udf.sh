@@ -169,7 +169,7 @@ macos() {
     bad "mac-bridge: makehybrid: $(tail -1 out/mac-bridge.make)"
   NOTIMES=--no-times check mac-bridge.iso src
   check_info "mac-bridge" "\+ ISO 9660" mac-bridge.iso
-  check_info "mac-bridge as ISO 9660" "ISO 9660" mac-bridge.iso --volume iso9660
+  check_info "mac-bridge as ISO 9660" "file system +ISO 9660" mac-bridge.iso --volume iso9660
   cp mac-250.iso samples/mac-250.iso 2> /dev/null
   python3 "$TREE" manifest src samples/mac.json
 }
