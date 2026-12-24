@@ -366,8 +366,12 @@ impl UdfFs {
             _ => "physical",
         }
         .into();
-        if let Some(rev) = fs.read_integrity(le32(&lvd, 436), le32(&lvd, 432)) {
-            revision = revision.max(rev);
+        // The domain identifier names the revision; failing that, the revision needed to read
+        // the volume (not the newest one its writer knows, which the integrity sequence also has).
+        if let Some(rev) = fs.read_integrity(le32(&lvd, 436), le32(&lvd, 432))
+            && revision == 0
+        {
+            revision = rev;
         }
         fs.info.revision = if revision == 0 {
             String::from("?")
@@ -635,11 +639,30 @@ impl UdfFs {
         )
     }
 
+    /// The block after the last one that is not all zeros (an image of a CD-R can be padded
+    /// with unwritten space after its last session).
+    fn recorded_end(&self) -> u64 {
+        const CHUNK: u64 = 256;
+        let mut end = self.blocks;
+        while end > 0 {
+            let first = end.saturating_sub(CHUNK);
+            let Ok(b) = self.read_abs(first, ((end - first) * self.bs) as usize) else {
+                return self.blocks;
+            };
+            if let Some(i) = b.iter().rposition(|&x| x != 0) {
+                return first + i as u64 / self.bs + 1;
+            }
+            end = first;
+        }
+        self.blocks
+    }
+
     /// The virtual allocation table of a CD-R: its file entry is in the last recorded block.
     fn find_vat(&self, under: usize) -> Result<Vec<u32>> {
         let start = self.maps[under].start;
-        for back in 1..=64u64.min(self.blocks) {
-            let block = self.blocks - back;
+        let end = self.recorded_end();
+        for back in 1..=64u64.min(end) {
+            let block = end - back;
             let Ok(b) = self.read_abs(block, self.bs as usize) else {
                 continue;
             };
@@ -717,8 +740,8 @@ impl UdfFs {
         (main, access.into())
     }
 
-    /// Free space, file and folder counts and the newest UDF revision from the logical
-    /// volume integrity sequence.
+    /// Free space, file and folder counts and the minimum UDF revision needed to read the
+    /// volume, from the logical volume integrity sequence.
     fn read_integrity(&mut self, mut loc: u32, mut len: u32) -> Option<u16> {
         let mut last = None;
         let mut steps = 0;
@@ -764,7 +787,7 @@ impl UdfFs {
         if iu_len >= 46 && iu + 46 <= b.len() {
             self.info.files = Some(le32(&b, iu + 32));
             self.info.folders = Some(le32(&b, iu + 36));
-            return Some(le16(&b, iu + 44).max(le16(&b, iu + 40)));
+            return Some(le16(&b, iu + 40));
         }
         None
     }

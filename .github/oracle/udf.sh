@@ -88,31 +88,45 @@ linux() {
     sudo python3 "$TREE" populate mnt "$@"
     [ "$name" = frag ] && sudo python3 "$TREE" fragment mnt 300
     sudo umount mnt
-    sudo mount -t udf -o loop,ro "$name.img" mnt
+    sudo mount -t udf -o loop,ro,unhide "$name.img" mnt
     check "$name.img" mnt
     sudo umount mnt
   }
   udf hd512-102 hd 1.02 512 96
   udf hd512-150 hd 1.50 512 96
   udf hd512-201 hd 2.01 512 96
-  udf hd512-250 hd 2.50 512 96
-  udf hd512-260 hd 2.60 512 96
   udf hd2048 hd 2.01 2048 96
   udf hd4096 hd 2.01 4096 128
   udf dvdram dvdram 2.01 2048 96
   udf cdrw cdrw 1.50 2048 96
   udf dvdrw dvdrw 2.01 2048 96
   udf frag hd 2.01 512 48 --small
-  # CD-R (a virtual partition and its allocation table): write-once, so only the empty volume.
-  truncate -s 32M cdr.img
-  mkudffs --media-type=cdr --udfrev=2.01 --label="SZ CDR" cdr.img > out/cdr.mkudffs 2>&1 &&
-    check_info "cdr (empty)" "UDF 2.01" cdr.img
+  # Write-once media, which the kernel mounts read-only, so only empty volumes: a CD-R (a
+  # virtual partition and its allocation table, UDF 1.50 and 2.01) and BD-R (UDF 2.50 and
+  # 2.60, with a metadata partition; mkudffs makes 2.50 and later only for BD-R).
+  for v in cdr:1.50 cdr:2.01 bdr:2.50 bdr:2.60; do
+    media=${v%%:*} rev=${v#*:} name=$media-${v#*:}
+    rm -f "$name.img"
+    truncate -s 64M "$name.img"
+    if mkudffs --media-type="$media" --udfrev="$rev" --label="SZ $name" "$name.img" > "out/$name.mkudffs" 2>&1; then
+      check_info "$name (empty)" "UDF $rev" "$name.img"
+      if sudo mount -t udf -o loop,ro "$name.img" mnt 2> "out/$name.mount"; then
+        sudo umount mnt
+      else
+        echo "note: the kernel does not mount $name: $(tail -1 "out/$name.mount")"
+      fi
+    else
+      bad "$name: mkudffs: $(tail -1 "out/$name.mkudffs")"
+    fi
+  done
 
   # A bridge disc from genisoimage: UDF 1.02 and ISO 9660 with Joliet and Rock Ridge.
   python3 "$TREE" populate src --small --no-links
   genisoimage -quiet -udf -J -R -V "SZ BRIDGE" -o bridge.iso src 2> out/genisoimage.log ||
     bad "genisoimage: $(tail -1 out/genisoimage.log)"
-  NOTIMES=--no-times check bridge.iso src
+  sudo mount -t udf -o loop,ro,unhide bridge.iso mnt
+  check bridge.iso mnt
+  sudo umount mnt
   check_info "bridge" "UDF 1.02 \+ ISO 9660" bridge.iso
   check_info "bridge as ISO 9660" "ISO 9660 \+" bridge.iso --volume iso9660
 
@@ -124,7 +138,7 @@ linux() {
       sudo mount -t udf -o loop,rw "$1.img" mnt && {
       sudo python3 "$TREE" populate mnt --small
       sudo umount mnt
-      sudo mount -t udf -o loop,ro "$1.img" mnt
+      sudo mount -t udf -o loop,ro,unhide "$1.img" mnt
       python3 "$TREE" manifest mnt "samples/$1.json"
       sudo umount mnt
       gzip -9 -c "$1.img" > "samples/$1.img.gz"
