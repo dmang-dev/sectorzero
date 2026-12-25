@@ -108,14 +108,17 @@ check bridge bridge.iso bridge.cif
 
 # 3. A UDF-only volume with 2048-byte blocks.
 truncate -s 64M udf.img &&
-  mkudffs --quiet --media-type=hd --blocksize=2048 --label="SZ UDF" udf.img > out/mkudffs.log 2>&1 &&
+  mkudffs --media-type=hd --blocksize=2048 --label="SZ UDF" udf.img > out/mkudffs.log 2>&1 &&
   "$S0" convert udf.img udf.cif > out/udf.convert 2>&1
 check udf udf.img udf.cif
 
-# 4. s0 reads its own CIF back (the tree, through the file system).
-rm -rf got && "$S0" extract s0.cif -o got > /dev/null 2>&1 &&
-  python3 "$TREE" compare src got --no-times > out/s0-extract.diff 2>&1 &&
-  ok "s0 extracts its own CIF like the source tree" ||
+# 4. s0 extracts the same files from its CIF as from the ISO it came from (names as the
+#    disc stores them: Joliet shortens long ones).
+rm -rf got-iso got-cif &&
+  "$S0" extract s0.iso -o got-iso > /dev/null 2>&1 &&
+  "$S0" extract s0.cif -o got-cif > /dev/null 2>&1 &&
+  diff -r got-iso got-cif > out/s0-extract.diff 2>&1 &&
+  ok "s0 extracts the same files from the CIF as from the ISO" ||
   bad "s0 extract of its own CIF: $(head -3 out/s0-extract.diff | tr '\n' ' ')"
 
 # 5. Things that are not discs are refused.

@@ -747,7 +747,13 @@ impl CifDisk {
                 "a CIF image holds a disc of 17 sectors up to about 2 GiB".into(),
             ));
         }
-        let mut w = io::BufWriter::with_capacity(1 << 20, File::create(path)?);
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path)?;
+        let mut w = io::BufWriter::with_capacity(1 << 20, file);
         use std::io::Write;
         w.write_all(&cif_prefix(sectors))?;
         let blank = [0u8; USER as usize];
@@ -998,6 +1004,61 @@ pub(crate) mod tests {
             CdDisk::open_cif(&path, false),
             Err(Error::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn cif_written_like_easy_cd_creator_4() {
+        let tmp = tempfile::tempdir().unwrap();
+        let iso = fake_iso(40);
+        let path = tmp.path().join("new.cif");
+        let mut w = CifDisk::create(&path, iso.len() as u64 - 100).unwrap();
+        assert_eq!(w.size(), iso.len() as u64); // whole sectors
+        w.write_at(0, &iso[..5000]).unwrap();
+        w.write_at(5000, &iso[5000..]).unwrap();
+        assert!(w.write_at(iso.len() as u64 - 1, &[0, 0]).is_err());
+        let mut back = vec![0u8; iso.len()];
+        w.read_at(0, &mut back).unwrap();
+        assert_eq!(back, iso);
+        w.sync().unwrap();
+        drop(w);
+
+        let f = std::fs::read(&path).unwrap();
+        let mut chunks = Vec::new();
+        let mut at = 0;
+        while at + 20 <= f.len() {
+            assert_eq!(&f[at..at + 4], b"RIFF");
+            let size = le32(&f, at + 4) as usize;
+            chunks.push((at, f[at + 8..at + 12].to_vec(), size));
+            at += 8 + size;
+            at += at & 1;
+        }
+        assert_eq!(at, f.len());
+        let forms: Vec<&[u8]> = chunks.iter().map(|c| c.1.as_slice()).collect();
+        assert_eq!(forms, [&b"imag"[..], b"disc", b"info", b"ofs "]);
+        assert_eq!(chunks[0].2, 0x31);
+        assert_eq!(chunks[1].2, 0x156);
+        assert_eq!(chunks[2].0 + 20, CIF_DATA as usize);
+        assert_eq!(chunks[2].2, 12 + 40 * 2056);
+        // The track record: its length, the sector count with the pregap, 2056-byte sectors.
+        assert_eq!(le32(&f, 0x70), 0x128);
+        assert_eq!(le32(&f, 0x74), 40 + 150);
+        assert_eq!(le16(&f, 0x7A), 2);
+        // "ofs " points at the info chunk's form type.
+        let ofs = chunks[3].0 + 20;
+        assert_eq!(le16(&f, ofs), 1);
+        assert_eq!(&f[ofs + 2..ofs + 6], b"RIFF");
+        assert_eq!(le32(&f, ofs + 6) as usize, chunks[2].2);
+        assert_eq!(le32(&f, ofs + 14) as usize, chunks[2].0 + 8);
+        // Subheaders: none in the system area, data after it, end of file on the last.
+        let sub = |lba: usize| &f[CIF_DATA as usize + lba * 2056..][..8];
+        assert_eq!(sub(0), [0; 8]);
+        assert_eq!(sub(16), [0, 0, 8, 0, 0, 0, 8, 0]);
+        assert_eq!(sub(39), [0, 0, 0x89, 0, 0, 0, 0x89, 0]);
+
+        let mut d = CdDisk::open_cif(&path, false).unwrap();
+        assert_eq!(d.info().variant, "MODE2/2056");
+        assert_eq!(read_all(&mut d), iso);
+        assert!(CifDisk::create(&tmp.path().join("tiny.cif"), 16 * 2048).is_err());
     }
 
     fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {

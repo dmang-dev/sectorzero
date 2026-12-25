@@ -19,10 +19,17 @@ env:
 
 jobs:
   linux:
-    name: CIF on ubuntu-24.04
+    name: CIF on Debian (trixie)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Ubuntu no longer packages libmirage; Debian does (and a libmagic that knows CIF).
+    container: debian:trixie
     steps:
+      - name: Install build tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q build-essential curl git ca-certificates
+
       - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
@@ -31,13 +38,10 @@ jobs:
 
       - name: Install libmirage, genisoimage and udftools
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q genisoimage udftools file python3-gi
-          # mirage2iso where it is packaged; otherwise libmirage's GObject bindings.
-          sudo apt-get install -y -q mirage2iso ||
-            sudo apt-get install -y -q gir1.2-mirage-3.2 ||
-            apt-cache search mirage
-          dpkg -l | grep -i mirage || true
+          apt-get install -y -q genisoimage udftools file python3 python3-gi
+          apt-get install -y -q gir1.2-mirage-3.2 || apt-cache search mirage
+          apt-get install -y -q mirage2iso || true
+          dpkg -l | grep -i -E 'mirage|^ii  file ' || true
 
       - name: Build s0
         run: cargo build --release --locked -p sectorzero-cli
