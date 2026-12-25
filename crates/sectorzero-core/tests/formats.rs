@@ -465,6 +465,22 @@ fn cd_images_expose_the_iso_volume() {
         Err(Error::Unsupported(_))
     ));
     assert!(convert(&iso, None, &tmp.path().join("disc.cif"), None, false, false).is_err());
+    // Built into the folder it's built from: neither it nor its temporary ISO goes on it.
+    let inside = src.join("inside.cif");
+    let opts = IsoBuildOptions {
+        volume_id: "CDTEST".into(),
+        overwrite: true,
+        ..Default::default()
+    };
+    build_iso(&src, &inside, &opts).unwrap();
+    build_iso(&src, &inside, &opts).unwrap(); // and again over the first one
+    let out = tmp.path().join("inside-out");
+    Volume::open(&inside, &ro())
+        .unwrap()
+        .extract("", &out, false)
+        .unwrap();
+    fs::remove_file(&inside).unwrap();
+    same_tree(&src, &out);
     // A compressed CIF isn't written as a plain one under the compressed name.
     for name in ["disc.cif.gz", "disc.cif.zip"] {
         let p = tmp.path().join(name);

@@ -66,7 +66,9 @@ struct Node {
     joliet_size: u32,
 }
 
-fn scan(root: &Path) -> Result<Vec<Node>> {
+/// The folder tree under `root`, leaving out the files in `skip` (the image being written,
+/// when it sits inside the folder).
+fn scan(root: &Path, skip: &[&Path]) -> Result<Vec<Node>> {
     let meta = fs::metadata(root)?;
     if !meta.is_dir() {
         return Err(Error::Invalid(format!(
@@ -74,6 +76,15 @@ fn scan(root: &Path) -> Result<Vec<Node>> {
             root.display()
         )));
     }
+    let skip: Vec<(std::ffi::OsString, PathBuf)> = skip
+        .iter()
+        .filter_map(|p| Some((p.file_name()?.to_owned(), fs::canonicalize(p).ok()?)))
+        .collect();
+    let skipped = |k: &fs::DirEntry| {
+        skip.iter().any(|(name, full)| {
+            *name == k.file_name() && fs::canonicalize(k.path()).is_ok_and(|p| p == *full)
+        })
+    };
     let mut nodes = vec![node(root.to_path_buf(), String::new(), &meta, 0)];
     let mut i = 0;
     while i < nodes.len() {
@@ -81,6 +92,9 @@ fn scan(root: &Path) -> Result<Vec<Node>> {
             let mut kids: Vec<_> = fs::read_dir(&nodes[i].host)?.collect::<io::Result<_>>()?;
             kids.sort_by_key(|k| k.file_name());
             for k in kids {
+                if skipped(&k) {
+                    continue;
+                }
                 let m = fs::metadata(k.path())?;
                 if !m.is_dir() && m.len() > MAX_FILE {
                     return Err(Error::Unsupported(format!(
@@ -379,6 +393,16 @@ struct Boot {
 /// Build `out` from the contents of `source` (the folder itself is the root). An output
 /// ending in .cif gets the disc as an Easy CD Creator image instead of a plain ISO.
 pub fn build_iso(source: &Path, out: &Path, opts: &IsoBuildOptions) -> Result<IsoBuildReport> {
+    build_iso_skipping(source, out, opts, None)
+}
+
+/// [`build_iso`], also leaving `skip` out of the image.
+fn build_iso_skipping(
+    source: &Path,
+    out: &Path,
+    opts: &IsoBuildOptions,
+    skip: Option<&Path>,
+) -> Result<IsoBuildReport> {
     if !opts.overwrite && out.exists() {
         return Err(Error::Exists(out.display().to_string()));
     }
@@ -389,6 +413,7 @@ pub fn build_iso(source: &Path, out: &Path, opts: &IsoBuildOptions) -> Result<Is
             Some(p) if !p.as_os_str().is_empty() => p,
             _ => Path::new("."),
         };
+        fs::metadata(dir)?;
         let tmp = tempfile::Builder::new()
             .prefix(".s0-")
             .suffix(".iso")
@@ -398,7 +423,8 @@ pub fn build_iso(source: &Path, out: &Path, opts: &IsoBuildOptions) -> Result<Is
             overwrite: true,
             ..opts.clone()
         };
-        let mut report = build_iso(source, &tmp, &iso_opts)?;
+        // Neither the temporary ISO nor the CIF goes on the disc, if they're in the folder.
+        let mut report = build_iso_skipping(source, &tmp, &iso_opts, Some(out))?;
         crate::image::convert(
             &tmp,
             None,
@@ -410,7 +436,7 @@ pub fn build_iso(source: &Path, out: &Path, opts: &IsoBuildOptions) -> Result<Is
         report.image_size = fs::metadata(out)?.len();
         return Ok(report);
     }
-    let mut nodes = scan(source)?;
+    let mut nodes = scan(source, &[out, skip.unwrap_or(out)])?;
     assign_iso_names(&mut nodes);
     assign_joliet_names(&mut nodes);
 

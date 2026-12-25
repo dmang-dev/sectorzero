@@ -102,8 +102,10 @@ python3 "$TREE" populate src --small --no-links
 "$S0" iso src s0.iso > /dev/null || bad "s0 iso"
 "$S0" convert s0.iso s0.cif > out/s0.convert 2>&1 || bad "s0 convert: $(cat out/s0.convert)"
 check s0-convert s0.iso s0.cif
+# (a build of its own, so its timestamps may differ from s0.iso: compare it with s0's reading)
 "$S0" iso src direct.cif > out/direct.build 2>&1 || bad "s0 iso to CIF: $(cat out/direct.build)"
-check s0-iso-direct s0.iso direct.cif
+"$S0" convert direct.cif direct.iso > out/direct.convert 2>&1 || bad "s0 convert direct.cif: $(cat out/direct.convert)"
+check s0-iso-direct direct.iso direct.cif
 
 # 2. genisoimage discs: ISO 9660 + Joliet + Rock Ridge, and a UDF bridge disc.
 genisoimage -quiet -J -R -V "SZ GENISO" -o geniso.iso src 2>> out/genisoimage.log &&
