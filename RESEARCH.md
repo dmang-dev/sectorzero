@@ -612,5 +612,7 @@ type, so on Easy CD Creator 4's layout it would land 8 bytes early. With the Rox
 libmirage reads every SectorZero CIF back as the disc it was made from (s0's own ISO 9660 +
 Joliet discs, genisoimage's Rock Ridge and UDF bridge discs, a mkudffs UDF volume), and
 SectorZero reads both layouts (preferring, where both find a volume descriptor, the one whose
-subheader is stored twice, as XA subheaders are). The track icon is left blank. Chunk sizes stay below 2 GiB, for
+subheader is stored twice, as XA subheaders are). WinImage 11 reads both too: it extracted
+SectorZero-made CIFs in each layout (two discs each) with every file, size and date matching
+the source folders. The track icon is left blank. Chunk sizes stay below 2 GiB, for
 readers that take them as signed; a CIF holds at most a CD-sized or small DVD disc.
