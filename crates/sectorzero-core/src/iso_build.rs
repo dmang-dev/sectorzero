@@ -376,10 +376,33 @@ struct Boot {
     lba: u32,
 }
 
-/// Build `out` from the contents of `source` (the folder itself is the root).
+/// Build `out` from the contents of `source` (the folder itself is the root). An output
+/// ending in .cif gets the disc as an Easy CD Creator image instead of a plain ISO.
 pub fn build_iso(source: &Path, out: &Path, opts: &IsoBuildOptions) -> Result<IsoBuildReport> {
     if !opts.overwrite && out.exists() {
         return Err(Error::Exists(out.display().to_string()));
+    }
+    if crate::ContainerKind::from_path(out) == crate::ContainerKind::Cif {
+        let mut tmp = out.as_os_str().to_owned();
+        tmp.push(".iso-tmp");
+        let tmp = std::path::PathBuf::from(tmp);
+        let iso_opts = IsoBuildOptions {
+            overwrite: true,
+            ..opts.clone()
+        };
+        let result = build_iso(source, &tmp, &iso_opts).and_then(|report| {
+            crate::image::convert(
+                &tmp,
+                None,
+                out,
+                Some(crate::ContainerKind::Cif),
+                false,
+                opts.overwrite,
+            )?;
+            Ok(report)
+        });
+        let _ = fs::remove_file(&tmp);
+        return result;
     }
     let mut nodes = scan(source)?;
     assign_iso_names(&mut nodes);

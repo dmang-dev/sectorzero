@@ -1,0 +1,56 @@
+name: CIF oracle
+
+# s0 writes Easy CD Creator (CIF) images; libmirage (CDEmu's image library, used as a program)
+# must read their data track back as the disc they were made from. See .github/oracle/cif.sh.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'oracle/**']
+    paths:
+      - crates/sectorzero-core/src/container/cd.rs
+      - .github/oracle/cif.sh
+      - .github/workflows/oracle-cif.yml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: CIF on ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install libmirage, genisoimage and udftools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q genisoimage udftools file python3-gi
+          # mirage2iso where it is packaged; otherwise libmirage's GObject bindings.
+          sudo apt-get install -y -q mirage2iso ||
+            sudo apt-get install -y -q gir1.2-mirage-3.2 ||
+            apt-cache search mirage
+          dpkg -l | grep -i mirage || true
+
+      - name: Build s0
+        run: cargo build --release --locked -p sectorzero-cli
+
+      - name: Cross-check
+        run: bash .github/oracle/cif.sh target/release/s0 "$RUNNER_TEMP/cif-oracle"
+
+      - name: Upload samples and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cif-oracle
+          path: |
+            ${{ runner.temp }}/cif-oracle/samples
+            ${{ runner.temp }}/cif-oracle/out
+          if-no-files-found: warn
