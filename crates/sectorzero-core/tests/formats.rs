@@ -474,6 +474,10 @@ fn cd_images_expose_the_iso_volume() {
     };
     build_iso(&src, &inside, &opts).unwrap();
     build_iso(&src, &inside, &opts).unwrap(); // and again over the first one
+    if cfg!(any(windows, target_os = "macos")) {
+        // The same file named in another case (case-insensitive file systems).
+        build_iso(&src, &src.join("INSIDE.CIF"), &opts).unwrap();
+    }
     let out = tmp.path().join("inside-out");
     Volume::open(&inside, &ro())
         .unwrap()
