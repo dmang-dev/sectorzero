@@ -31,14 +31,16 @@ mirage_read() {
   case $oracle in
     mirage2iso) mirage2iso --force "$1" "$2" > "out/$(basename "$1").mirage" 2>&1 ;;
     gi)
-      python3 - "$1" "$2" > "out/$(basename "$1").mirage" 2>&1 << 'EOF'
+      G_MESSAGES_DEBUG=all python3 - "$1" "$2" > "out/$(basename "$1").mirage" 2>&1 << 'EOF'
 import sys
 import gi
 gi.require_version("Mirage", "3.2")
 from gi.repository import Mirage
 
 Mirage.initialize()
-disc = Mirage.Context().load_image([sys.argv[1]])
+ctx = Mirage.Context()
+ctx.set_debug_mask(0xFFFFFFFF)  # libmirage's own messages, to see why a file is refused
+disc = ctx.load_image([sys.argv[1]])
 print("medium", disc.get_medium_type(), "sessions", disc.get_number_of_sessions(),
       "tracks", disc.get_number_of_tracks())
 track = None
@@ -77,7 +79,7 @@ check() {
       ;;
   esac
   if ! mirage_read "$cif" "out/$name.back.iso"; then
-    bad "$name: libmirage could not read it: $(tail -3 "out/$(basename "$cif").mirage" | tr '\n' ' ')"
+    bad "$name: libmirage could not read it: $(grep -v '^ *$' "out/$(basename "$cif").mirage" | tail -12 | tr '\n' ' ' | cut -c1-1500)"
     return
   fi
   local n
