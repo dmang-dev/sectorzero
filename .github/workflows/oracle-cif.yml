@@ -8,7 +8,11 @@ on:
     branches: [main, 'oracle/**']
     paths:
       - crates/sectorzero-core/src/container/cd.rs
+      - crates/sectorzero-core/src/container/mod.rs
+      - crates/sectorzero-core/src/image.rs
+      - crates/sectorzero-core/src/iso_build.rs
       - .github/oracle/cif.sh
+      - .github/oracle/udf_tree.py
       - .github/workflows/oracle-cif.yml
 
 permissions:

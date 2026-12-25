@@ -428,6 +428,7 @@
   "cluster {0} is used by both {1} and {2}": "클러스터 {0}을(를) {1}과(와) {2}이(가) 모두 사용합니다",
   "clusters": "클러스터",
   "comment": "설명",
+  "compressed CIF images (write the .cif, then compress it)": "압축된 CIF 이미지 (.cif를 쓴 다음 압축하세요)",
   "compression": "압축",
   "compression type {0}": "압축 유형 {0}",
   "container": "컨테이너",

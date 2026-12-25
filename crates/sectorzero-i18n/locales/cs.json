@@ -428,6 +428,7 @@
   "cluster {0} is used by both {1} and {2}": "cluster {0} používá zároveň {1} i {2}",
   "clusters": "clustery",
   "comment": "komentář",
+  "compressed CIF images (write the .cif, then compress it)": "komprimované obrazy CIF (zapište .cif a pak jej zkomprimujte)",
   "compression": "komprese",
   "compression type {0}": "kompresí typu {0}",
   "container": "kontejner",

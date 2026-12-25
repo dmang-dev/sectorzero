@@ -1,13 +1,14 @@
-//! CD images, read-only: BIN/CUE, raw 2352-byte BIN without a cue sheet, Nero NRG, Alcohol
-//! 120% MDF/MDS and Easy CD Creator CIF. Each exposes the 2048-byte user data of its first data track as the virtual
-//! disk, so the ISO 9660 reader works on it unchanged.
+//! CD images: BIN/CUE, raw 2352-byte BIN without a cue sheet, Nero NRG, Alcohol 120% MDF/MDS
+//! and Easy CD Creator CIF. Each exposes the 2048-byte user data of its first data track as the
+//! virtual disk, so the ISO 9660 reader works on it unchanged. They open read-only; new CIF
+//! images can be written from a disc (`CifDisk`).
 //!
 //! Stored sector layouts: cooked 2048 (MODE1/2048), MODE2/2336 (8-byte subheader, then the
 //! user data), and raw 2352 (12-byte sync, 4-byte header, then user data for Mode 1, or an
 //! 8-byte subheader first for Mode 2 form 1), optionally followed by 96 bytes of subchannel
 //! (2448). Audio tracks are skipped. CIF images also store 2056-byte sectors (subheader, then
-//! user data) and 2332-byte ones (user data first). CIF images are also written (`CifDisk`),
-//! in Easy CD Creator 4's layout.
+//! user data) and 2332-byte ones (subheader, then 2324 bytes holding the user data). SectorZero
+//! writes 2056-byte sectors in Roxio's layout (see `CIF_DATA`), which libmirage reads.
 
 use std::fs::File;
 use std::io;
@@ -415,18 +416,38 @@ impl CdDisk {
                 // `start` is 8 bytes into the chunk's data, so a user offset of 0 means a
                 // record (subheader first) starts right after the form type: Roxio's layout,
                 // and libmirage's for 2056-byte sectors; Easy CD Creator 4 puts 8 bytes first.
-                for (stride, user) in [(2056, 8), (2056, 0), (2048, 0), (2332, 0), (2336, 8)] {
+                // A layout fits if sector 16 holds a volume descriptor. Where a subheader
+                // precedes the user data, one stored twice (as XA subheaders are) is preferred,
+                // so a stray "CD001" 8 bytes into a descriptor can't pick the wrong layout.
+                let mut fallback = None;
+                for (stride, user, subheader) in [
+                    (2056, 8, true),
+                    (2056, 0, true),
+                    (2048, 0, false),
+                    (2332, 0, false),
+                    (2336, 8, true),
+                ] {
                     let mut t = Track {
                         start,
                         stride,
                         user,
                         sectors: 0,
                     };
-                    if length >= 17 * stride && has_volume_descriptor(&mut file, &t)? {
-                        // The last sector may be stored without its unused tail.
-                        t.sectors = (length - user - USER) / stride + 1;
+                    if length < 16 * stride + user + USER || !has_volume_descriptor(&mut file, &t)?
+                    {
+                        continue;
+                    }
+                    // The last sector may be stored without its unused tail.
+                    t.sectors = (length - user - USER) / stride + 1;
+                    let mut sh = [0u8; 8];
+                    read_up_to(&mut file, start + 16 * stride + user - 8, &mut sh)?;
+                    if !subheader || sh[..4] == sh[4..] {
                         return Ok(Self::new(file, ContainerKind::Cif, t));
                     }
+                    fallback.get_or_insert(t);
+                }
+                if let Some(t) = fallback {
+                    return Ok(Self::new(file, ContainerKind::Cif, t));
                 }
             }
             at += 8 + size;
@@ -766,6 +787,17 @@ impl CifDisk {
             .create(true)
             .truncate(true)
             .open(path)?;
+        // Laid out in full here; a half-written file (a full disk, say) is removed.
+        match Self::lay_out(file, sectors) {
+            Ok(file) => Ok(CifDisk { file, sectors }),
+            Err(e) => {
+                let _ = std::fs::remove_file(path);
+                Err(e)
+            }
+        }
+    }
+
+    fn lay_out(file: File, sectors: u64) -> Result<File> {
         let mut w = io::BufWriter::with_capacity(1 << 20, file);
         use std::io::Write;
         w.write_all(&cif_prefix(sectors))?;
@@ -783,8 +815,7 @@ impl CifDisk {
         ofs.extend_from_slice(&[0, 0, 0, 0, 0, 0x10]);
         w.write_all(&cif_header(b"ofs ", ofs.len() as u64))?;
         w.write_all(&ofs)?;
-        let file = w.into_inner().map_err(|e| e.into_error())?;
-        Ok(CifDisk { file, sectors })
+        Ok(w.into_inner().map_err(|e| e.into_error())?)
     }
 
     /// File position of virtual byte `offset` and how many bytes of its sector follow it.
@@ -1020,7 +1051,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn cif_written_like_easy_cd_creator_4() {
+    fn cif_written_in_roxio_layout() {
         let tmp = tempfile::tempdir().unwrap();
         let iso = fake_iso(40);
         let path = tmp.path().join("new.cif");
@@ -1073,6 +1104,27 @@ pub(crate) mod tests {
         assert_eq!(d.info().variant, "MODE2/2056");
         assert_eq!(read_all(&mut d), iso);
         assert!(CifDisk::create(&tmp.path().join("tiny.cif"), 16 * 2048).is_err());
+        assert!(!tmp.path().join("tiny.cif").exists());
+
+        // The smallest disc a CIF holds reads back too.
+        let small = &iso[..17 * 2048];
+        let path = tmp.path().join("small.cif");
+        let mut w = CifDisk::create(&path, small.len() as u64).unwrap();
+        w.write_at(0, small).unwrap();
+        drop(w);
+        let mut d = CdDisk::open_cif(&path, false).unwrap();
+        assert_eq!(read_all(&mut d), small);
+
+        // A descriptor whose system identifier starts with "CD001" (as if Easy CD Creator 4's
+        // layout, 8 bytes on) still opens in the layout written.
+        let mut odd = iso.clone();
+        odd[16 * 2048 + 8..16 * 2048 + 14].copy_from_slice(b" CD001");
+        let path = tmp.path().join("odd.cif");
+        let mut w = CifDisk::create(&path, odd.len() as u64).unwrap();
+        w.write_at(0, &odd).unwrap();
+        drop(w);
+        let mut d = CdDisk::open_cif(&path, false).unwrap();
+        assert_eq!(read_all(&mut d), odd);
     }
 
     fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {

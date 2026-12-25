@@ -428,6 +428,7 @@
   "cluster {0} is used by both {1} and {2}": "a fürtöt ({0}) egyszerre használja: {1} és {2}",
   "clusters": "fürtök",
   "comment": "megjegyzés",
+  "compressed CIF images (write the .cif, then compress it)": "tömörített CIF-képfájlok (írja ki a .cif fájlt, majd tömörítse)",
   "compression": "tömörítés",
   "compression type {0}": "{0}. típusú tömörítés",
   "container": "tároló",

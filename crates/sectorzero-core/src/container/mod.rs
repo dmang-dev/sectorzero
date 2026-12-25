@@ -176,6 +176,19 @@ pub enum ContainerKind {
     Drive,
 }
 
+/// A new CIF image at `path` for a disc of `size` bytes (see [`cd::CifDisk`]).
+pub(crate) fn create_cif(path: &Path, size: u64, overwrite: bool) -> Result<Box<dyn Disk>> {
+    if compressed::Codec::from_ext(path).is_some() {
+        return Err(Error::Unsupported(
+            "compressed CIF images (write the .cif, then compress it)".into(),
+        ));
+    }
+    if !overwrite && path.exists() {
+        return Err(Error::Exists(path.display().to_string()));
+    }
+    Ok(Box::new(cd::CifDisk::create(path, size)?))
+}
+
 impl ContainerKind {
     /// Container implied by a file extension (for new files).
     /// A compressed name (`disk.vhd.gz`, `disk.zip`) gives the kind inside it.

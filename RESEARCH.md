@@ -611,5 +611,6 @@ other than the stored sector count, and reads 2056-byte records from right after
 type, so on Easy CD Creator 4's layout it would land 8 bytes early. With the Roxio layout,
 libmirage reads every SectorZero CIF back as the disc it was made from (s0's own ISO 9660 +
 Joliet discs, genisoimage's Rock Ridge and UDF bridge discs, a mkudffs UDF volume), and
-SectorZero reads both layouts. The track icon is left blank. Chunk sizes stay below 2 GiB, for
+SectorZero reads both layouts (preferring, where both find a volume descriptor, the one whose
+subheader is stored twice, as XA subheaders are). The track icon is left blank. Chunk sizes stay below 2 GiB, for
 readers that take them as signed; a CIF holds at most a CD-sized or small DVD disc.

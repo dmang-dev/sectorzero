@@ -393,7 +393,7 @@ fn cd_images_expose_the_iso_volume() {
     let cif = tmp.path().join("disc.cif");
     convert(&iso, None, &cif, None, false, false).unwrap();
     let built = tmp.path().join("built.cif");
-    build_iso(
+    let report = build_iso(
         &src,
         &built,
         &IsoBuildOptions {
@@ -402,8 +402,15 @@ fn cd_images_expose_the_iso_volume() {
         },
     )
     .unwrap();
+    assert_eq!(report.image_size, fs::metadata(&built).unwrap().len());
     // Its own build, so its timestamps may differ from the ISO's: compare the files.
-    assert!(!tmp.path().join("built.cif.iso-tmp").exists());
+    // Its temporary ISO is gone, and the size reported is the CIF's.
+    let left: Vec<_> = fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".s0-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
     assert_eq!(probe(&built).unwrap().0.kind, ContainerKind::Cif);
     let v = Volume::open(&built, &ro()).unwrap();
     assert_eq!(v.info().unwrap().label, "CDTEST");
@@ -458,4 +465,13 @@ fn cd_images_expose_the_iso_volume() {
         Err(Error::Unsupported(_))
     ));
     assert!(convert(&iso, None, &tmp.path().join("disc.cif"), None, false, false).is_err());
+    // A compressed CIF isn't written as a plain one under the compressed name.
+    for name in ["disc.cif.gz", "disc.cif.zip"] {
+        let p = tmp.path().join(name);
+        assert!(matches!(
+            convert(&iso, None, &p, None, false, false),
+            Err(Error::Unsupported(_))
+        ));
+        assert!(!p.exists());
+    }
 }

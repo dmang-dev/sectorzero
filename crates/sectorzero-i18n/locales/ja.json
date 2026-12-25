@@ -428,6 +428,7 @@
   "cluster {0} is used by both {1} and {2}": "クラスター {0} が {1} と {2} の両方で使用されています",
   "clusters": "クラスター",
   "comment": "コメント",
+  "compressed CIF images (write the .cif, then compress it)": "圧縮された CIF イメージ (.cif を書き出してから圧縮してください)",
   "compression": "圧縮",
   "compression type {0}": "圧縮タイプ {0}",
   "container": "コンテナー",

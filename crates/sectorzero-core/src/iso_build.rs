@@ -383,26 +383,32 @@ pub fn build_iso(source: &Path, out: &Path, opts: &IsoBuildOptions) -> Result<Is
         return Err(Error::Exists(out.display().to_string()));
     }
     if crate::ContainerKind::from_path(out) == crate::ContainerKind::Cif {
-        let mut tmp = out.as_os_str().to_owned();
-        tmp.push(".iso-tmp");
-        let tmp = std::path::PathBuf::from(tmp);
+        // Built as an ISO next to the output (a unique name, removed afterwards), then
+        // converted.
+        let dir = match out.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => Path::new("."),
+        };
+        let tmp = tempfile::Builder::new()
+            .prefix(".s0-")
+            .suffix(".iso")
+            .tempfile_in(dir)?
+            .into_temp_path();
         let iso_opts = IsoBuildOptions {
             overwrite: true,
             ..opts.clone()
         };
-        let result = build_iso(source, &tmp, &iso_opts).and_then(|report| {
-            crate::image::convert(
-                &tmp,
-                None,
-                out,
-                Some(crate::ContainerKind::Cif),
-                false,
-                opts.overwrite,
-            )?;
-            Ok(report)
-        });
-        let _ = fs::remove_file(&tmp);
-        return result;
+        let mut report = build_iso(source, &tmp, &iso_opts)?;
+        crate::image::convert(
+            &tmp,
+            None,
+            out,
+            Some(crate::ContainerKind::Cif),
+            false,
+            opts.overwrite,
+        )?;
+        report.image_size = fs::metadata(out)?.len();
+        return Ok(report);
     }
     let mut nodes = scan(source)?;
     assign_iso_names(&mut nodes);

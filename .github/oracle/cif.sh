@@ -129,11 +129,20 @@ rm -rf got-iso got-cif &&
   bad "s0 extract of its own CIF: $(head -3 out/s0-extract.diff | tr '\n' ' ')"
 
 # 5. Things that are not discs are refused.
-"$S0" new floppy.ima -f 1440 > /dev/null 2>&1
-if "$S0" convert floppy.ima floppy.cif > out/floppy.convert 2>&1; then
+if ! "$S0" new floppy.ima -f 1440 > out/floppy.new 2>&1; then
+  bad "s0 new floppy.ima: $(cat out/floppy.new)"
+elif "$S0" convert floppy.ima floppy.cif > out/floppy.convert 2>&1; then
   bad "a floppy was turned into a CIF"
-else
+elif grep -q "CIF images of anything but a CD or DVD" out/floppy.convert && [ ! -e floppy.cif ]; then
   ok "a floppy is refused"
+else
+  bad "a floppy is refused for the wrong reason: $(cat out/floppy.convert)"
+fi
+"$S0" convert s0.iso s0.cif.gz > out/gz.convert 2>&1
+if grep -q "compressed CIF images" out/gz.convert && [ ! -e s0.cif.gz ]; then
+  ok "a compressed CIF is refused"
+else
+  bad "s0.cif.gz: $(cat out/gz.convert)"
 fi
 
 # Small samples for a check in WinImage, which reads CIF too.

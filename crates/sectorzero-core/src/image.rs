@@ -451,10 +451,7 @@ pub fn convert_with_progress(
                 "CIF images of anything but a CD or DVD image (ISO 9660 or UDF)".into(),
             ));
         }
-        if !overwrite && dst.exists() {
-            return Err(Error::Exists(dst.display().to_string()));
-        }
-        Box::new(container::cd::CifDisk::create(dst, size)?)
+        container::create_cif(dst, size, overwrite)?
     } else {
         container::create(dst, kind, size, dynamic, overwrite)?
     };

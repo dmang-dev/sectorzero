@@ -428,6 +428,7 @@
   "cluster {0} is used by both {1} and {2}": "küme {0} hem {1} hem de {2} tarafından kullanılıyor",
   "clusters": "kümeler",
   "comment": "açıklama",
+  "compressed CIF images (write the .cif, then compress it)": "sıkıştırılmış CIF görüntüleri (.cif dosyasını yazın, sonra sıkıştırın)",
   "compression": "sıkıştırma",
   "compression type {0}": "{0} sıkıştırma türü",
   "container": "kapsayıcı",

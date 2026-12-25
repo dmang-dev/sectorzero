@@ -428,6 +428,7 @@
   "cluster {0} is used by both {1} and {2}": "簇 {0} 同时被 {1} 和 {2} 使用",
   "clusters": "簇",
   "comment": "注释",
+  "compressed CIF images (write the .cif, then compress it)": "压缩的 CIF 映像（请先写出 .cif，再进行压缩）",
   "compression": "压缩",
   "compression type {0}": "压缩类型 {0}",
   "container": "容器",

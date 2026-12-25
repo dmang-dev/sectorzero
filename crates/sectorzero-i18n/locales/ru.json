@@ -428,6 +428,7 @@
   "cluster {0} is used by both {1} and {2}": "кластер {0} используется дважды: {1} и {2}",
   "clusters": "кластеры",
   "comment": "комментарий",
+  "compressed CIF images (write the .cif, then compress it)": "сжатые образы CIF (запишите .cif, затем сожмите его)",
   "compression": "сжатие",
   "compression type {0}": "типом сжатия {0}",
   "container": "контейнер",

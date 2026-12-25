@@ -428,6 +428,7 @@
   "cluster {0} is used by both {1} and {2}": "кластер {0} використовується двічі: {1} і {2}",
   "clusters": "кластери",
   "comment": "коментар",
+  "compressed CIF images (write the .cif, then compress it)": "стиснені образи CIF (запишіть .cif, потім стисніть його)",
   "compression": "стиснення",
   "compression type {0}": "типом стиснення {0}",
   "container": "контейнер",

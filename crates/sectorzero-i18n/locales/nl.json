@@ -428,6 +428,7 @@
   "cluster {0} is used by both {1} and {2}": "cluster {0} wordt zowel door {1} als door {2} gebruikt",
   "clusters": "Clusters",
   "comment": "Opmerking",
+  "compressed CIF images (write the .cif, then compress it)": "gecomprimeerde CIF-images (schrijf de .cif en comprimeer die daarna)",
   "compression": "compressie",
   "compression type {0}": "compressietype {0}",
   "container": "Container",

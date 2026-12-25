@@ -115,6 +115,7 @@ enum Container {
     Nhd,
     Hdi,
     Fdi,
+    Cif,
 }
 
 impl From<Container> for ContainerKind {
@@ -130,6 +131,7 @@ impl From<Container> for ContainerKind {
             Container::Nhd => ContainerKind::Nhd,
             Container::Hdi => ContainerKind::Hdi,
             Container::Fdi => ContainerKind::Fdi,
+            Container::Cif => ContainerKind::Cif,
         }
     }
 }
