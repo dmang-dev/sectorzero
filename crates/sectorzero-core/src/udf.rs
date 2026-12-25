@@ -67,11 +67,7 @@ const MAX_AED: usize = 65536;
 /// Largest folder read into memory.
 const MAX_DIR: u64 = 256 << 20;
 
-#[track_caller]
 fn damaged() -> Error {
-    if std::env::var_os("SZ_UDF_DEBUG").is_some() {
-        eprintln!("udf: damaged at {}", std::panic::Location::caller());
-    }
     Error::Invalid("damaged UDF volume".into())
 }
 

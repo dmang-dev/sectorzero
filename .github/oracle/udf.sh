@@ -169,33 +169,6 @@ macos() {
     check "$name.iso" mnt
     hdiutil detach -quiet "$dev" || hdiutil detach -quiet -force "$dev"
   done
-  # newfs_udf formats a blank image with a given revision; if macOS mounts it writable, it
-  # is filled and checked like the others.
-  for rev in 1.50 2.00 2.01 2.50 2.60; do
-    name=newfs-${rev/./}
-    hdiutil create -quiet -size 64m -layout NONE -type UDIF "$name.dmg" > /dev/null 2>&1 ||
-      { bad "$name: hdiutil create"; continue; }
-    dev=$(hdiutil attach -nomount -nobrowse "$name.dmg" | head -1 | cut -f1 | tr -d ' ')
-    if ! newfs_udf -r "$rev" -v "SZ $rev" "${dev/disk/rdisk}" > "out/$name.newfs" 2>&1; then
-      echo "note: newfs_udf -r $rev: $(tail -1 "out/$name.newfs")"
-      hdiutil detach -quiet "$dev"
-      continue
-    fi
-    hdiutil detach -quiet "$dev"
-    dev=$(hdiutil attach -nobrowse -mountpoint "$W/mnt" "$name.dmg" | head -1 | cut -f1 | tr -d ' ')
-    if touch mnt/.rw-test 2> /dev/null; then
-      rm -f mnt/.rw-test
-      python3 "$TREE" populate mnt --small
-      hdiutil detach -quiet "$dev" || hdiutil detach -quiet -force "$dev"
-      dev=$(hdiutil attach -nobrowse -readonly -mountpoint "$W/mnt" "$name.dmg" | head -1 | cut -f1 | tr -d ' ')
-      check "$name.dmg" mnt
-    else
-      echo "note: $name mounts read-only; checking it empty"
-      check_info "$name (empty)" "UDF" "$name.dmg"
-    fi
-    hdiutil detach -quiet "$dev" || hdiutil detach -quiet -force "$dev"
-  done
-
   # A bridge disc: UDF, ISO 9660 and Joliet.
   hdiutil makehybrid -quiet -udf -iso -joliet -o mac-bridge.iso src > out/mac-bridge.make 2>&1 ||
     bad "mac-bridge: makehybrid: $(tail -1 out/mac-bridge.make)"

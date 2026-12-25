@@ -24,6 +24,7 @@ jobs:
   unix:
     name: UDF on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -58,6 +59,7 @@ jobs:
   windows:
     name: UDF on windows-latest
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
