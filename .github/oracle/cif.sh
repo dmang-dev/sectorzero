@@ -132,6 +132,20 @@ else
   ok "a floppy is refused"
 fi
 
+# Temporary experiment: the same disc without the 8 filler bytes before the first record.
+python3 - s0.cif nofill.cif << 'EOF2'
+import struct, sys
+d = bytearray(open(sys.argv[1], "rb").read())
+info = 0x198
+size = struct.unpack_from("<I", d, info + 4)[0]
+del d[info + 12 : info + 20]
+struct.pack_into("<I", d, info + 4, size - 8)
+o = d.find(b"ofs ", info + size - 8)
+struct.pack_into("<I", d, o + 12 + 6, size - 8)
+open(sys.argv[2], "wb").write(d)
+EOF2
+check nofill s0.iso nofill.cif
+
 # Small samples for a check in WinImage, which reads CIF too.
 gzip -9 -c s0.cif > samples/s0.cif.gz
 gzip -9 -c geniso.cif > samples/geniso.cif.gz
