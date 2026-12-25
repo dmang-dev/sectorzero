@@ -50,12 +50,13 @@ for i in range(disc.get_number_of_tracks()):
           "length", t.layout_get_length())
     if track is None and t.get_sector_type() != Mirage.SectorType.AUDIO:
         track = t
-start = track.layout_get_start_sector()
+# Track-relative addresses count the pregap libmirage puts before the data.
+start = track.get_track_start()
+print("pregap", start)
 with open(sys.argv[2], "wb") as out:
-    for n in range(track.layout_get_length()):
-        sector = track.get_sector(n, False)
-        ok, data, length = sector.get_data()
-        out.write(bytes(data[:2048]))
+    for n in range(track.layout_get_length() - start):
+        data = track.get_sector(start + n, False).get_data()[1]
+        out.write(bytes(data)[:2048])
 EOF
       ;;
     *) return 1 ;;
