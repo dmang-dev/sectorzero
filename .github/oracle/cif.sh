@@ -131,6 +131,9 @@ else
   ok "a floppy is refused"
 fi
 
+# Temporary: which variants does libmirage accept?
+python3 "$(dirname "$TREE")/cif_sweep.py" s0.cif sweep | tee out/sweep.txt
+
 # Small samples for a check in WinImage, which reads CIF too.
 gzip -9 -c s0.cif > samples/s0.cif.gz
 gzip -9 -c geniso.cif > samples/geniso.cif.gz
