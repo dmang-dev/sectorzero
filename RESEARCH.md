@@ -25,7 +25,7 @@ WinImage here is the **disk image utility by Gilles Vollant** (1993–2023). It 
 | Batch config | .BWZ | ✔ | ✔ | A text file holding saved Batch Assistant settings. |
 | Self-extractor | .EXE | ✔ | ✔ | A Win32 stub with embedded IMZ/WLZ (see §2.8). |
 | ISO-9660 CD/DVD | .ISO | ✔ | ✔ created from a CD, not from files | Edit is limited to replacing a file with one of the same name and size. |
-| Easy CD Creator image | .CIF | ✔ | ✗ | |
+| Easy CD Creator image | .CIF | ✔ | ✗ | SectorZero writes them too (see §5.1). |
 | BIN / NRG / MDF | | ? | ? | Listed in an ISO-related dialog filter. Role unconfirmed. |
 | Microsoft VHD | .VHD | ✔ | ✔ fixed and dynamic | Read/write for FAT. NTFS and ext are read-only. |
 | Virtual PC undo disk | .VUD | ✔ | ? | Listed alongside VHD. |
@@ -582,7 +582,8 @@ volumes are checked empty. Linux hides files whose identifier has the hidden bit
 (mkudffs's "Non-Allocatable Space" on sparable media) unless mounted with `unhide`; SectorZero
 shows them, marked hidden.
 
-Easy CD Creator CIF (2026-12-25, `container/cd.rs`), read-only, like WinImage. No byte-level
+Easy CD Creator CIF (2026-12-25, `container/cd.rs`): read, and written for a single data
+track (which WinImage doesn't do). No byte-level
 description exists, and the only open-source readers (libmirage, GPL-2; Aaru, LGPL-2.1) were
 not read. The layout came from files alone: two public images attached to Aaru issue #443
 (Easy CD Creator 4.4 and Roxio Easy CD Creator 5.1, kept locally and not committed) and hex
@@ -590,11 +591,25 @@ dumps of six 1997–2001 images on discmaster.textfiles.com. A CIF is a series o
 "RIFF", a little-endian size, a 12-byte field holding the form type (the other 8 bytes are
 zero in newer files and leftover memory in older ones), the payload, padding to an even
 length. They are "imag" (a placeholder), "disc" (the layout), "info" (the sectors), and in
-newer files "ofs " (chunk offsets) after them. The sectors start right after the info
-chunk's header, stored as 2056 bytes (an 8-byte XA subheader, then the 2048 user bytes) by
-Easy CD Creator 4 and as 2332 bytes (user data first, the last sector cut short) by Roxio
-5. SectorZero finds the framing from the volume descriptor at sector 16. Both sample discs
-hold the same files and extract identically, which checks the two framings against each
-other. Not tried yet: audio, multi-track, multisession and Video CD images, and the "disc" and
-"ofs " fields, which are not needed for the first data track. Nothing creates CIF any more,
-so SectorZero doesn't either. 7-Zip, sometimes said to read CIF, has no CIF handler.
+newer files "ofs " (chunk offsets) after them. Easy CD Creator 4 stores each sector as 2056
+bytes (an 8-byte XA subheader, then the 2048 user bytes) starting 8 bytes after the info
+chunk's form type; Roxio 5 stores 2332 bytes (subheader, then 2324 bytes holding the user
+data) starting right after the form type, the last sector cut short. SectorZero finds the
+framing from the volume descriptor at sector 16. Both sample discs hold the same files and
+extract identically, which checks the two framings against each other. Not tried yet: audio,
+multi-track, multisession and Video CD images. 7-Zip, sometimes said to read CIF, has no CIF
+handler.
+
+Writing CIF: SectorZero converts a disc (an ISO 9660 or UDF image, or a folder through
+`s0 iso`) into a one-track CIF laid out like the Easy CD Creator 4 sample (same chunks, disc,
+session and track records, icon palette, subheaders: none in the system area, 0x08 for data,
+0x89 on the last sector), except in two places where it follows Roxio's layout: the records
+start right after the info chunk's form type, and the track length counts the stored sectors
+(Easy CD Creator 4 adds the 150-sector pregap). Those two came from libmirage, run as a black
+box in CI (`.github/oracle/cif.sh`, Debian's `gir1.2-mirage-3.2`): it refuses a track length
+other than the stored sector count, and reads 2056-byte records from right after the form
+type, so on Easy CD Creator 4's layout it would land 8 bytes early. With the Roxio layout,
+libmirage reads every SectorZero CIF back as the disc it was made from (s0's own ISO 9660 +
+Joliet discs, genisoimage's Rock Ridge and UDF bridge discs, a mkudffs UDF volume), and
+SectorZero reads both layouts. The track icon is left blank. Chunk sizes stay below 2 GiB, for
+readers that take them as signed; a CIF holds at most a CD-sized or small DVD disc.

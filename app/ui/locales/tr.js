@@ -88,6 +88,7 @@ window.SZ_LOCALES['tr'] = {
   "PC-98 T98-Next hard disk (.nhd)": "PC-98 T98-Next sabit diski (.nhd)",
   "PC-98 Anex86 hard disk (.hdi)": "PC-98 Anex86 sabit diski (.hdi)",
   "PC-98 Anex86 floppy (.fdi)": "PC-98 Anex86 disketi (.fdi)",
+  "Easy CD Creator image (.cif)": "Easy CD Creator görüntüsü (.cif)",
   "Dynamic (grows as data is written; VHD, VHDX, VMDK, VDI)": "Dinamik (veri yazıldıkça büyür; VHD, VHDX, VMDK, VDI)",
   "Volume label (optional, up to 11 characters)": "Birim etiketi (isteğe bağlı, en fazla 11 karakter)",
   "Cancel": "İptal",

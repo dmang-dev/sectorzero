@@ -220,6 +220,7 @@ fn container_of(name: Option<&str>) -> CmdResult<Option<ContainerKind>> {
         Some("nhd") => Some(ContainerKind::Nhd),
         Some("hdi") => Some(ContainerKind::Hdi),
         Some("fdi") => Some(ContainerKind::Fdi),
+        Some("cif") => Some(ContainerKind::Cif),
         Some(other) => return Err(invalid(format!("Unknown container {other}"))),
     })
 }

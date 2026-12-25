@@ -83,10 +83,14 @@ check() {
     bad "$name: libmirage could not read it: $(grep -v '^ *$' "out/$(basename "$cif").mirage" | tail -12 | tr '\n' ' ' | cut -c1-1500)"
     return
   fi
-  local n
-  n=$(stat -c %s "$iso")
-  if cmp -s -n "$n" "$iso" "out/$name.back.iso"; then
-    ok "$name: libmirage reads $(stat -c %s "out/$name.back.iso") bytes, the first $n match the disc"
+  # The disc's own size, rounded up to whole sectors (s0 stores whole sectors).
+  local n got
+  n=$(( ($(stat -c %s "$iso") + 2047) / 2048 * 2048 ))
+  got=$(stat -c %s "out/$name.back.iso")
+  if [ "$got" -ne "$n" ]; then
+    bad "$name: libmirage reads $got bytes, the disc has $n"
+  elif cmp -s "$iso" "out/$name.back.iso" 2>/dev/null || cmp -s -n "$(stat -c %s "$iso")" "$iso" "out/$name.back.iso"; then
+    ok "$name: libmirage reads the $n bytes of the disc"
   else
     bad "$name: libmirage's data differs: $(cmp -n "$n" "$iso" "out/$name.back.iso" 2>&1 | head -1)"
   fi

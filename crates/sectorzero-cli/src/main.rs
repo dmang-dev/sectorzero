@@ -540,6 +540,7 @@ enum Cmd {
     /// Build an ISO 9660 + Joliet image from a folder, optionally bootable (El Torito).
     Iso {
         folder: PathBuf,
+        /// The image to write: .iso, or .cif for an Easy CD Creator image.
         output: PathBuf,
         #[arg(short, long, default_value = "")]
         label: String,

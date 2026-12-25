@@ -88,6 +88,7 @@ window.SZ_LOCALES['hu'] = {
   "PC-98 T98-Next hard disk (.nhd)": "PC-98 T98-Next merevlemez (.nhd)",
   "PC-98 Anex86 hard disk (.hdi)": "PC-98 Anex86 merevlemez (.hdi)",
   "PC-98 Anex86 floppy (.fdi)": "PC-98 Anex86 hajlékonylemez (.fdi)",
+  "Easy CD Creator image (.cif)": "Easy CD Creator képfájl (.cif)",
   "Dynamic (grows as data is written; VHD, VHDX, VMDK, VDI)": "Dinamikus (az adatok írásával növekszik; VHD, VHDX, VMDK, VDI)",
   "Volume label (optional, up to 11 characters)": "Kötetcímke (nem kötelező, legfeljebb 11 karakter)",
   "Cancel": "Mégse",

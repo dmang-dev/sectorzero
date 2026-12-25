@@ -754,7 +754,8 @@ pub(crate) struct CifDisk {
 impl CifDisk {
     pub(crate) fn create(path: &Path, size: u64) -> Result<Self> {
         let sectors = size.div_ceil(USER);
-        if sectors < 17 || cif_info_size(sectors) > u64::from(u32::MAX) - CIF_DATA {
+        // Chunk sizes and offsets kept below 2 GiB, for readers that take them as signed.
+        if sectors < 17 || CIF_DATA + cif_info_size(sectors) + 64 > i32::MAX as u64 {
             return Err(Error::Invalid(
                 "a CIF image holds a disc of 17 sectors up to about 2 GiB".into(),
             ));

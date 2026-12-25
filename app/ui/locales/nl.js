@@ -88,6 +88,7 @@ window.SZ_LOCALES['nl'] = {
   "PC-98 T98-Next hard disk (.nhd)": "PC-98 T98-Next harde schijf (.nhd)",
   "PC-98 Anex86 hard disk (.hdi)": "PC-98 Anex86 harde schijf (.hdi)",
   "PC-98 Anex86 floppy (.fdi)": "PC-98 Anex86 diskette (.fdi)",
+  "Easy CD Creator image (.cif)": "Easy CD Creator-image (.cif)",
   "Dynamic (grows as data is written; VHD, VHDX, VMDK, VDI)": "Dynamisch (groeit mee met de geschreven gegevens; VHD, VHDX, VMDK, VDI)",
   "Volume label (optional, up to 11 characters)": "Volumelabel (optioneel, maximaal 11 tekens)",
   "Cancel": "Annuleren",

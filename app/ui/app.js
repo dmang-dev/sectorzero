@@ -16,7 +16,7 @@ const IMAGE_EXTS = ['ima', 'img', 'vfd', 'flp', 'dsk', 'imz', 'wlz', 'vhd', 'vud
 const allFiles = () => ({ name: t('All files'), extensions: ['*'] });
 const imageFilters = () => [{ name: t('Disk images'), extensions: IMAGE_EXTS }, allFiles()];
 const CONTAINER_EXT = {
-  raw: 'ima', imz: 'imz', vhd: 'vhd', vhdx: 'vhdx', vmdk: 'vmdk', vdi: 'vdi', qcow2: 'qcow2', nhd: 'nhd', hdi: 'hdi', fdi: 'fdi',
+  raw: 'ima', imz: 'imz', vhd: 'vhd', vhdx: 'vhdx', vmdk: 'vmdk', vdi: 'vdi', qcow2: 'qcow2', nhd: 'nhd', hdi: 'hdi', fdi: 'fdi', cif: 'cif',
 };
 const DYNAMIC = ['vhd', 'vhdx', 'vmdk', 'vdi'];
 const filterFor = (container) => [
@@ -658,7 +658,7 @@ async function actionIso() {
   if (await showDialog($('isoDlg')) !== 'ok') return;
   const folder = await dialog.open({ title: t('Folder to put on the CD'), directory: true, multiple: false });
   if (!folder) return;
-  const dest = await dialog.save({ title: t('Save ISO image as'), defaultPath: `${baseName(folder) || 'cd'}.iso`, filters: [{ name: t('ISO image'), extensions: ['iso'] }] });
+  const dest = await dialog.save({ title: t('Save ISO image as'), defaultPath: `${baseName(folder) || 'cd'}.iso`, filters: [{ name: t('ISO image'), extensions: ['iso'] }, { name: t('Easy CD Creator image (.cif)'), extensions: ['cif'] }] });
   if (!dest) return;
   const r = await invoke('make_iso', {
     folder, dest, label: $('isoLabel').value, boot: $('isoBoot').value || null, efi: $('isoEfi').checked,
