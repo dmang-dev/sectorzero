@@ -132,7 +132,7 @@ fn windows_volume_in_a_partition() {
 
 #[test]
 fn macos_disc() {
-    // hdiutil makehybrid writes UDF 1.50 whatever -udf-version asks for, and stores
+    // hdiutil makehybrid writes UDF 1.50 for any revision after 1.02, and stores
     // symbolic links as plain text instead of path components.
     let v = open(&data("mac.iso.gz"), None).unwrap();
     assert_eq!(fs_type(&v), "UDF 1.50");
@@ -155,7 +155,9 @@ fn bridge_disc_reads_udf_or_iso9660() {
     }
     assert!(fs_type(&open(&iso, Some("udf")).unwrap()).starts_with("UDF"));
     // A disc with UDF only has nothing to pick.
-    let err = open(&data("linux-201.img.gz"), Some("iso9660")).err().unwrap();
+    let err = open(&data("linux-201.img.gz"), Some("iso9660"))
+        .err()
+        .unwrap();
     assert!(err.to_string().contains("--volume only applies"), "{err}");
 }
 
