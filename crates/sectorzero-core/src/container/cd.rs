@@ -694,12 +694,12 @@ fn cif_prefix(sectors: u64) -> Vec<u8> {
     }
     let mut track = vec![0u8; 0x128];
     track[0..4].copy_from_slice(&0x128u32.to_le_bytes());
-    // The track's length counts the 2-second pregap before it.
-    track[4..8].copy_from_slice(&((sectors + PREGAP) as u32).to_le_bytes());
+    // The track's length in sectors. Easy CD Creator 4 adds the 2-second pregap; Roxio 5
+    // and libmirage count only the stored sectors (libmirage refuses anything else).
+    track[4..8].copy_from_slice(&(sectors as u32).to_le_bytes());
     track[8..10].copy_from_slice(&3u16.to_le_bytes());
     track[10..12].copy_from_slice(&2u16.to_le_bytes()); // 2056-byte sectors
-    track[0x16] = 8;
-    track[0x17] = 8;
+    track[0x16..0x18].copy_from_slice(&(CIF_STRIDE as u16).to_le_bytes());
     track[0x18..0x1A].copy_from_slice(&(PREGAP as u16).to_le_bytes());
     track[0x28..0x68].copy_from_slice(&CIF_PALETTE);
     // A blank icon: no pixels set, every pixel transparent in the mask.
@@ -1039,10 +1039,11 @@ pub(crate) mod tests {
         assert_eq!(chunks[1].2, 0x156);
         assert_eq!(chunks[2].0 + 20, CIF_DATA as usize);
         assert_eq!(chunks[2].2, 12 + 40 * 2056);
-        // The track record: its length, the sector count with the pregap, 2056-byte sectors.
+        // The track record: its length, the sector count, Mode 2 form 1 in 2056-byte sectors.
         assert_eq!(le32(&f, 0x70), 0x128);
-        assert_eq!(le32(&f, 0x74), 40 + 150);
+        assert_eq!(le32(&f, 0x74), 40);
         assert_eq!(le16(&f, 0x7A), 2);
+        assert_eq!(le16(&f, 0x86), 2056);
         // "ofs " points at the info chunk's form type.
         let ofs = chunks[3].0 + 20;
         assert_eq!(le16(&f, ofs), 1);
