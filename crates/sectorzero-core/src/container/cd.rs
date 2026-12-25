@@ -412,7 +412,10 @@ impl CdDisk {
                 any_info = true;
                 let start = at + 20;
                 let length = (size - 12).min(len.saturating_sub(start));
-                for (stride, user) in [(2056, 8), (2048, 0), (2332, 0), (2336, 8)] {
+                // `start` is 8 bytes into the chunk's data, so a user offset of 0 means a
+                // record (subheader first) starts right after the form type: Roxio's layout,
+                // and libmirage's for 2056-byte sectors; Easy CD Creator 4 puts 8 bytes first.
+                for (stride, user) in [(2056, 8), (2056, 0), (2048, 0), (2332, 0), (2336, 8)] {
                     let mut t = Track {
                         start,
                         stride,
@@ -657,10 +660,13 @@ impl Disk for CdDisk {
 // --- CIF writer --------------------------------------------------------------------------
 
 /// Stored size of a sector in the CIF images SectorZero writes: an 8-byte XA subheader, then
-/// the 2048 user bytes (Easy CD Creator 4's layout, Mode 2 form 1).
+/// the 2048 user bytes (Mode 2 form 1, as Easy CD Creator 4 stores data discs).
 const CIF_STRIDE: u64 = 2056;
-/// Offset of the first sector record: after the "imag", "disc" and info chunk headers.
-const CIF_DATA: u64 = 0x1AC;
+/// Offset of the first sector record: after the "imag" and "disc" chunks and the info chunk's
+/// "RIFF", size and form type. Easy CD Creator 4 leaves 8 more bytes before it and counts the
+/// pregap in the track length; Roxio's later layout (records right after the form type, the
+/// length counting stored sectors) is the one libmirage reads, so SectorZero writes that.
+const CIF_DATA: u64 = 0x1A4;
 /// Palette of the 16x16 track icon in the "disc" chunk, as Easy CD Creator writes it.
 const CIF_PALETTE: [u8; 64] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0, 0, 0, 0x80, 0x80, 0, 0x80, 0, 0, 0, 0x80, 0, 0x80, 0, 0x80,
@@ -694,8 +700,7 @@ fn cif_prefix(sectors: u64) -> Vec<u8> {
     }
     let mut track = vec![0u8; 0x128];
     track[0..4].copy_from_slice(&0x128u32.to_le_bytes());
-    // The track's length in sectors. Easy CD Creator 4 adds the 2-second pregap; Roxio 5
-    // and libmirage count only the stored sectors (libmirage refuses anything else).
+    // The track's length: the sectors stored (Easy CD Creator 4 adds the pregap).
     track[4..8].copy_from_slice(&(sectors as u32).to_le_bytes());
     track[8..10].copy_from_slice(&3u16.to_le_bytes());
     track[10..12].copy_from_slice(&2u16.to_le_bytes()); // 2056-byte sectors
@@ -707,9 +712,16 @@ fn cif_prefix(sectors: u64) -> Vec<u8> {
     disc.extend_from_slice(&track);
     v.extend(cif_header(b"disc", disc.len() as u64));
     v.extend_from_slice(&disc);
-    v.extend(cif_header(b"info", sectors * CIF_STRIDE));
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(cif_info_size(sectors) as u32).to_le_bytes());
+    v.extend_from_slice(b"info");
     debug_assert_eq!(v.len() as u64, CIF_DATA);
     v
+}
+
+/// The info chunk's size field: its form type and the sector records.
+fn cif_info_size(sectors: u64) -> u64 {
+    4 + sectors * CIF_STRIDE
 }
 
 /// The XA subheader of sector `lba` of `sectors`: none in the system area, then data, the
@@ -742,7 +754,7 @@ pub(crate) struct CifDisk {
 impl CifDisk {
     pub(crate) fn create(path: &Path, size: u64) -> Result<Self> {
         let sectors = size.div_ceil(USER);
-        if sectors < 17 || sectors > u64::from(u32::MAX) / CIF_STRIDE - PREGAP {
+        if sectors < 17 || cif_info_size(sectors) > u64::from(u32::MAX) - CIF_DATA {
             return Err(Error::Invalid(
                 "a CIF image holds a disc of 17 sectors up to about 2 GiB".into(),
             ));
@@ -764,9 +776,9 @@ impl CifDisk {
         // "ofs ": the offset of each info chunk's form type (one track, so one).
         let mut ofs = 1u16.to_le_bytes().to_vec();
         ofs.extend_from_slice(b"RIFF");
-        ofs.extend_from_slice(&((12 + sectors * CIF_STRIDE) as u32).to_le_bytes());
+        ofs.extend_from_slice(&(cif_info_size(sectors) as u32).to_le_bytes());
         ofs.extend_from_slice(b"info");
-        ofs.extend_from_slice(&((CIF_DATA - 12) as u32).to_le_bytes());
+        ofs.extend_from_slice(&((CIF_DATA - 4) as u32).to_le_bytes());
         ofs.extend_from_slice(&[0, 0, 0, 0, 0, 0x10]);
         w.write_all(&cif_header(b"ofs ", ofs.len() as u64))?;
         w.write_all(&ofs)?;
@@ -1037,8 +1049,8 @@ pub(crate) mod tests {
         assert_eq!(forms, [&b"imag"[..], b"disc", b"info", b"ofs "]);
         assert_eq!(chunks[0].2, 0x31);
         assert_eq!(chunks[1].2, 0x156);
-        assert_eq!(chunks[2].0 + 20, CIF_DATA as usize);
-        assert_eq!(chunks[2].2, 12 + 40 * 2056);
+        assert_eq!(chunks[2].0 + 12, CIF_DATA as usize);
+        assert_eq!(chunks[2].2, 4 + 40 * 2056);
         // The track record: its length, the sector count, Mode 2 form 1 in 2056-byte sectors.
         assert_eq!(le32(&f, 0x70), 0x128);
         assert_eq!(le32(&f, 0x74), 40);
