@@ -39,7 +39,7 @@ from gi.repository import Mirage
 
 Mirage.initialize()
 ctx = Mirage.Context()
-ctx.set_debug_mask(0xFFFFFFFF)  # libmirage's own messages, to see why a file is refused
+ctx.set_debug_mask(0x7FFFFFFF)  # libmirage's own messages, to see why a file is refused
 disc = ctx.load_image([sys.argv[1]])
 print("medium", disc.get_medium_type(), "sessions", disc.get_number_of_sessions(),
       "tracks", disc.get_number_of_tracks())

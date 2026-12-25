@@ -38,7 +38,7 @@ jobs:
 
       - name: Install libmirage, genisoimage and udftools
         run: |
-          apt-get install -y -q genisoimage udftools file python3 python3-gi
+          apt-get install -y -q genisoimage udftools file python3 python3-gi libsndfile1
           apt-get install -y -q gir1.2-mirage-3.2 || apt-cache search mirage
           apt-get install -y -q mirage2iso || true
           dpkg -l | grep -i -E 'mirage|^ii  file ' || true
@@ -47,7 +47,7 @@ jobs:
         run: cargo build --release --locked -p sectorzero-cli
 
       - name: Cross-check
-        run: bash .github/oracle/cif.sh target/release/s0 "$RUNNER_TEMP/cif-oracle"
+        run: bash .github/oracle/cif.sh target/release/s0 cif-work
 
       - name: Upload samples and logs
         if: always()
@@ -55,6 +55,6 @@ jobs:
         with:
           name: cif-oracle
           path: |
-            ${{ runner.temp }}/cif-oracle/samples
-            ${{ runner.temp }}/cif-oracle/out
+            cif-work/samples
+            cif-work/out
           if-no-files-found: warn
