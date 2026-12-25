@@ -88,6 +88,7 @@ window.SZ_LOCALES['it'] = {
   "PC-98 T98-Next hard disk (.nhd)": "Disco rigido PC-98 T98-Next (.nhd)",
   "PC-98 Anex86 hard disk (.hdi)": "Disco rigido PC-98 Anex86 (.hdi)",
   "PC-98 Anex86 floppy (.fdi)": "Floppy PC-98 Anex86 (.fdi)",
+  "Easy CD Creator image (.cif)": "Immagine Easy CD Creator (.cif)",
   "Dynamic (grows as data is written; VHD, VHDX, VMDK, VDI)": "Dinamico (cresce man mano che si scrivono dati; VHD, VHDX, VMDK, VDI)",
   "Volume label (optional, up to 11 characters)": "Etichetta di volume (facoltativa, max 11 caratteri)",
   "Cancel": "Annulla",

@@ -115,6 +115,7 @@ enum Container {
     Nhd,
     Hdi,
     Fdi,
+    Cif,
 }
 
 impl From<Container> for ContainerKind {
@@ -130,6 +131,7 @@ impl From<Container> for ContainerKind {
             Container::Nhd => ContainerKind::Nhd,
             Container::Hdi => ContainerKind::Hdi,
             Container::Fdi => ContainerKind::Fdi,
+            Container::Cif => ContainerKind::Cif,
         }
     }
 }
@@ -540,6 +542,7 @@ enum Cmd {
     /// Build an ISO 9660 + Joliet image from a folder, optionally bootable (El Torito).
     Iso {
         folder: PathBuf,
+        /// The image to write: .iso, or .cif for an Easy CD Creator image.
         output: PathBuf,
         #[arg(short, long, default_value = "")]
         label: String,

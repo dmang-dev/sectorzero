@@ -88,6 +88,7 @@ window.SZ_LOCALES['uk'] = {
   "PC-98 T98-Next hard disk (.nhd)": "Жорсткий диск PC-98 T98-Next (.nhd)",
   "PC-98 Anex86 hard disk (.hdi)": "Жорсткий диск PC-98 Anex86 (.hdi)",
   "PC-98 Anex86 floppy (.fdi)": "Дискета PC-98 Anex86 (.fdi)",
+  "Easy CD Creator image (.cif)": "Образ Easy CD Creator (.cif)",
   "Dynamic (grows as data is written; VHD, VHDX, VMDK, VDI)": "Динамічний (збільшується під час запису даних; VHD, VHDX, VMDK, VDI)",
   "Volume label (optional, up to 11 characters)": "Мітка тому (необов’язково, до 11 символів)",
   "Cancel": "Скасувати",

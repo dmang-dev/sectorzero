@@ -88,6 +88,7 @@ window.SZ_LOCALES['ko'] = {
   "PC-98 T98-Next hard disk (.nhd)": "PC-98 T98-Next 하드 디스크 (.nhd)",
   "PC-98 Anex86 hard disk (.hdi)": "PC-98 Anex86 하드 디스크 (.hdi)",
   "PC-98 Anex86 floppy (.fdi)": "PC-98 Anex86 플로피 (.fdi)",
+  "Easy CD Creator image (.cif)": "Easy CD Creator 이미지 (.cif)",
   "Dynamic (grows as data is written; VHD, VHDX, VMDK, VDI)": "동적 확장(데이터를 쓰는 만큼 커짐, VHD, VHDX, VMDK, VDI)",
   "Volume label (optional, up to 11 characters)": "볼륨 레이블(선택 사항, 최대 11자)",
   "Cancel": "취소",

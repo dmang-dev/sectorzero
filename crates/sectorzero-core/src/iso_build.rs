@@ -66,7 +66,28 @@ struct Node {
     joliet_size: u32,
 }
 
-fn scan(root: &Path) -> Result<Vec<Node>> {
+/// What identifies a file however its path is spelled: device and inode on Unix, the
+/// canonical path (which Windows gives in the case stored on disk) elsewhere.
+#[cfg(unix)]
+type FileId = (u64, u64);
+#[cfg(not(unix))]
+type FileId = PathBuf;
+
+#[cfg(unix)]
+fn file_id(p: &Path) -> Option<FileId> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(p).ok()?;
+    Some((m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn file_id(p: &Path) -> Option<FileId> {
+    fs::canonicalize(p).ok()
+}
+
+/// The folder tree under `root`, leaving out the files in `skip` (the image being written,
+/// when it sits inside the folder).
+fn scan(root: &Path, skip: &[&Path]) -> Result<Vec<Node>> {
     let meta = fs::metadata(root)?;
     if !meta.is_dir() {
         return Err(Error::Invalid(format!(
@@ -74,14 +95,38 @@ fn scan(root: &Path) -> Result<Vec<Node>> {
             root.display()
         )));
     }
+    // The files to leave out, however their names were typed (case, short names, links).
+    let skip: Vec<FileId> = skip.iter().filter_map(|p| file_id(p)).collect();
     let mut nodes = vec![node(root.to_path_buf(), String::new(), &meta, 0)];
     let mut i = 0;
     while i < nodes.len() {
         if nodes[i].is_dir {
             let mut kids: Vec<_> = fs::read_dir(&nodes[i].host)?.collect::<io::Result<_>>()?;
             kids.sort_by_key(|k| k.file_name());
+            // On Windows only the entries of a folder holding a skipped file are looked up.
+            #[cfg(not(unix))]
+            let watch: Vec<&FileId> = match skip.is_empty() {
+                true => Vec::new(),
+                false => {
+                    let here = fs::canonicalize(&nodes[i].host).ok();
+                    skip.iter()
+                        .filter(|s| here.is_some() && s.parent() == here.as_deref())
+                        .collect()
+                }
+            };
             for k in kids {
                 let m = fs::metadata(k.path())?;
+                #[cfg(unix)]
+                let skipped = {
+                    use std::os::unix::fs::MetadataExt;
+                    skip.contains(&(m.dev(), m.ino()))
+                };
+                #[cfg(not(unix))]
+                let skipped = !watch.is_empty()
+                    && fs::canonicalize(k.path()).is_ok_and(|p| watch.contains(&&p));
+                if skipped {
+                    continue;
+                }
                 if !m.is_dir() && m.len() > MAX_FILE {
                     return Err(Error::Unsupported(format!(
                         "files of 4 GiB or more in ISO images ({})",
@@ -376,12 +421,53 @@ struct Boot {
     lba: u32,
 }
 
-/// Build `out` from the contents of `source` (the folder itself is the root).
+/// Build `out` from the contents of `source` (the folder itself is the root). An output
+/// ending in .cif gets the disc as an Easy CD Creator image instead of a plain ISO.
 pub fn build_iso(source: &Path, out: &Path, opts: &IsoBuildOptions) -> Result<IsoBuildReport> {
+    build_iso_skipping(source, out, opts, None)
+}
+
+/// [`build_iso`], also leaving `skip` out of the image.
+fn build_iso_skipping(
+    source: &Path,
+    out: &Path,
+    opts: &IsoBuildOptions,
+    skip: Option<&Path>,
+) -> Result<IsoBuildReport> {
     if !opts.overwrite && out.exists() {
         return Err(Error::Exists(out.display().to_string()));
     }
-    let mut nodes = scan(source)?;
+    if crate::ContainerKind::from_path(out) == crate::ContainerKind::Cif {
+        // Built as an ISO next to the output (a unique name, removed afterwards), then
+        // converted.
+        let dir = match out.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => Path::new("."),
+        };
+        fs::metadata(dir)?;
+        let tmp = tempfile::Builder::new()
+            .prefix(".s0-")
+            .suffix(".iso")
+            .tempfile_in(dir)?
+            .into_temp_path();
+        let iso_opts = IsoBuildOptions {
+            overwrite: true,
+            ..opts.clone()
+        };
+        // Neither the temporary ISO nor the CIF goes on the disc, if they're in the folder.
+        let mut report = build_iso_skipping(source, &tmp, &iso_opts, Some(out))?;
+        crate::image::convert(
+            &tmp,
+            None,
+            out,
+            Some(crate::ContainerKind::Cif),
+            false,
+            opts.overwrite,
+        )?;
+        report.image_size = fs::metadata(out)?.len();
+        return Ok(report);
+    }
+    let mut nodes = scan(source, &[out, skip.unwrap_or(out)])?;
     assign_iso_names(&mut nodes);
     assign_joliet_names(&mut nodes);
 

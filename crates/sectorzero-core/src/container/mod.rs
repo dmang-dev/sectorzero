@@ -4,7 +4,7 @@
 //! reads and writes. Partition tables and file systems are layered on top (see `partition`,
 //! `window` and `volume`).
 
-mod cd;
+pub(crate) mod cd;
 mod clonezilla;
 mod compressed;
 mod dmg;
@@ -176,6 +176,19 @@ pub enum ContainerKind {
     Drive,
 }
 
+/// A new CIF image at `path` for a disc of `size` bytes (see [`cd::CifDisk`]).
+pub(crate) fn create_cif(path: &Path, size: u64, overwrite: bool) -> Result<Box<dyn Disk>> {
+    if compressed::Codec::from_ext(path).is_some() {
+        return Err(Error::Unsupported(
+            "compressed CIF images (write the .cif, then compress it)".into(),
+        ));
+    }
+    if !overwrite && path.exists() {
+        return Err(Error::Exists(path.display().to_string()));
+    }
+    Ok(Box::new(cd::CifDisk::create(path, size)?))
+}
+
 impl ContainerKind {
     /// Container implied by a file extension (for new files).
     /// A compressed name (`disk.vhd.gz`, `disk.zip`) gives the kind inside it.
@@ -261,7 +274,6 @@ impl ContainerKind {
                 | ContainerKind::Cue
                 | ContainerKind::Nrg
                 | ContainerKind::Mds
-                | ContainerKind::Cif
                 | ContainerKind::Mrimgx
                 | ContainerKind::Partclone
                 | ContainerKind::Clonezilla
@@ -545,7 +557,13 @@ pub(crate) fn create(
                 "creating split images (create a raw image instead)".into(),
             ));
         }
-        ContainerKind::Cue | ContainerKind::Nrg | ContainerKind::Mds | ContainerKind::Cif => {
+        ContainerKind::Cif => {
+            return Err(Error::Unsupported(
+                "creating empty CIF images (convert a disc image to CIF, or build one with s0 iso)"
+                    .into(),
+            ));
+        }
+        ContainerKind::Cue | ContainerKind::Nrg | ContainerKind::Mds => {
             return Err(Error::Unsupported(format!(
                 "creating {} files (CD images are read-only; build an ISO instead)",
                 kind.name()

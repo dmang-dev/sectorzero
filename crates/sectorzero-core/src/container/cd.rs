@@ -1,12 +1,14 @@
-//! CD images, read-only: BIN/CUE, raw 2352-byte BIN without a cue sheet, Nero NRG, Alcohol
-//! 120% MDF/MDS and Easy CD Creator CIF. Each exposes the 2048-byte user data of its first data track as the virtual
-//! disk, so the ISO 9660 reader works on it unchanged.
+//! CD images: BIN/CUE, raw 2352-byte BIN without a cue sheet, Nero NRG, Alcohol 120% MDF/MDS
+//! and Easy CD Creator CIF. Each exposes the 2048-byte user data of its first data track as the
+//! virtual disk, so the ISO 9660 reader works on it unchanged. They open read-only; new CIF
+//! images can be written from a disc (`CifDisk`).
 //!
 //! Stored sector layouts: cooked 2048 (MODE1/2048), MODE2/2336 (8-byte subheader, then the
 //! user data), and raw 2352 (12-byte sync, 4-byte header, then user data for Mode 1, or an
 //! 8-byte subheader first for Mode 2 form 1), optionally followed by 96 bytes of subchannel
 //! (2448). Audio tracks are skipped. CIF images also store 2056-byte sectors (subheader, then
-//! user data) and 2332-byte ones (user data first).
+//! user data) and 2332-byte ones (subheader, then 2324 bytes holding the user data). SectorZero
+//! writes 2056-byte sectors in Roxio's layout (see `CIF_DATA`), which libmirage reads.
 
 use std::fs::File;
 use std::io;
@@ -411,18 +413,41 @@ impl CdDisk {
                 any_info = true;
                 let start = at + 20;
                 let length = (size - 12).min(len.saturating_sub(start));
-                for (stride, user) in [(2056, 8), (2048, 0), (2332, 0), (2336, 8)] {
+                // `start` is 8 bytes into the chunk's data, so a user offset of 0 means a
+                // record (subheader first) starts right after the form type: Roxio's layout,
+                // and libmirage's for 2056-byte sectors; Easy CD Creator 4 puts 8 bytes first.
+                // A layout fits if sector 16 holds a volume descriptor. Where a subheader
+                // precedes the user data, one stored twice (as XA subheaders are) is preferred,
+                // so a stray "CD001" 8 bytes into a descriptor can't pick the wrong layout.
+                let mut fallback = None;
+                for (stride, user, subheader) in [
+                    (2056, 8, true),
+                    (2056, 0, true),
+                    (2048, 0, false),
+                    (2332, 0, false),
+                    (2336, 8, true),
+                ] {
                     let mut t = Track {
                         start,
                         stride,
                         user,
                         sectors: 0,
                     };
-                    if length >= 17 * stride && has_volume_descriptor(&mut file, &t)? {
-                        // The last sector may be stored without its unused tail.
-                        t.sectors = (length - user - USER) / stride + 1;
+                    if length < 16 * stride + user + USER || !has_volume_descriptor(&mut file, &t)?
+                    {
+                        continue;
+                    }
+                    // The last sector may be stored without its unused tail.
+                    t.sectors = (length - user - USER) / stride + 1;
+                    let mut sh = [0u8; 8];
+                    read_up_to(&mut file, start + 16 * stride + user - 8, &mut sh)?;
+                    if !subheader || sh[..4] == sh[4..] {
                         return Ok(Self::new(file, ContainerKind::Cif, t));
                     }
+                    fallback.get_or_insert(t);
+                }
+                if let Some(t) = fallback {
+                    return Ok(Self::new(file, ContainerKind::Cif, t));
                 }
             }
             at += 8 + size;
@@ -653,6 +678,207 @@ impl Disk for CdDisk {
     }
 }
 
+// --- CIF writer --------------------------------------------------------------------------
+
+/// Stored size of a sector in the CIF images SectorZero writes: an 8-byte XA subheader, then
+/// the 2048 user bytes (Mode 2 form 1, as Easy CD Creator 4 stores data discs).
+const CIF_STRIDE: u64 = 2056;
+/// Offset of the first sector record: after the "imag" and "disc" chunks and the info chunk's
+/// "RIFF", size and form type. Easy CD Creator 4 leaves 8 more bytes before it and counts the
+/// pregap in the track length; Roxio's later layout (records right after the form type, the
+/// length counting stored sectors) is the one libmirage reads, so SectorZero writes that.
+const CIF_DATA: u64 = 0x1A4;
+/// Palette of the 16x16 track icon in the "disc" chunk, as Easy CD Creator writes it.
+const CIF_PALETTE: [u8; 64] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80, 0, 0, 0, 0x80, 0x80, 0, 0x80, 0, 0, 0, 0x80, 0, 0x80, 0, 0x80,
+    0x80, 0, 0, 0xC0, 0xC0, 0xC0, 0, 0x80, 0x80, 0x80, 0, 0, 0, 0xFF, 0, 0, 0xFF, 0, 0, 0, 0xFF,
+    0xFF, 0, 0xFF, 0, 0, 0, 0xFF, 0, 0xFF, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0xFF, 0,
+];
+
+/// A chunk header: "RIFF", the size (form field and payload), the form type, 8 zero bytes.
+fn cif_header(form: &[u8; 4], payload: u64) -> Vec<u8> {
+    let mut h = b"RIFF".to_vec();
+    h.extend_from_slice(&((12 + payload) as u32).to_le_bytes());
+    h.extend_from_slice(form);
+    h.extend_from_slice(&[0; 8]);
+    h
+}
+
+/// The "imag" and "disc" chunks and the info chunk's header for a single data track of
+/// `sectors` sectors, ending where the first sector record starts ([`CIF_DATA`]).
+fn cif_prefix(sectors: u64) -> Vec<u8> {
+    let placeholder = b"%\0\x02\0Placeholder for the image header\0";
+    let mut v = cif_header(b"imag", placeholder.len() as u64);
+    v.extend_from_slice(placeholder);
+    v.push(0);
+    // "disc": a disc record (one session), a session record (one track), a track record.
+    let mut disc = Vec::new();
+    for w in [16u16, 1, 1, 0, 16, 0, 1, 0] {
+        disc.extend_from_slice(&w.to_le_bytes());
+    }
+    for w in [18u16, 1, 1, 1, 0, 3, 0, 0, 0] {
+        disc.extend_from_slice(&w.to_le_bytes());
+    }
+    let mut track = vec![0u8; 0x128];
+    track[0..4].copy_from_slice(&0x128u32.to_le_bytes());
+    // The track's length: the sectors stored (Easy CD Creator 4 adds the pregap).
+    track[4..8].copy_from_slice(&(sectors as u32).to_le_bytes());
+    track[8..10].copy_from_slice(&3u16.to_le_bytes());
+    track[10..12].copy_from_slice(&2u16.to_le_bytes()); // 2056-byte sectors
+    track[0x16..0x18].copy_from_slice(&(CIF_STRIDE as u16).to_le_bytes());
+    track[0x18..0x1A].copy_from_slice(&(PREGAP as u16).to_le_bytes());
+    track[0x28..0x68].copy_from_slice(&CIF_PALETTE);
+    // A blank icon: no pixels set, every pixel transparent in the mask.
+    track[0xE8..0x108].fill(0xFF);
+    disc.extend_from_slice(&track);
+    v.extend(cif_header(b"disc", disc.len() as u64));
+    v.extend_from_slice(&disc);
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(cif_info_size(sectors) as u32).to_le_bytes());
+    v.extend_from_slice(b"info");
+    debug_assert_eq!(v.len() as u64, CIF_DATA);
+    v
+}
+
+/// The info chunk's size field: its form type and the sector records.
+fn cif_info_size(sectors: u64) -> u64 {
+    4 + sectors * CIF_STRIDE
+}
+
+/// The XA subheader of sector `lba` of `sectors`: none in the system area, then data, the
+/// last one marked as the end of the file.
+fn cif_subheader(lba: u64, sectors: u64) -> [u8; 8] {
+    match lba {
+        _ if lba < 16 => [0; 8],
+        _ if lba + 1 == sectors => [0, 0, 0x89, 0, 0, 0, 0x89, 0],
+        _ => [0, 0, 8, 0, 0, 0, 8, 0],
+    }
+}
+
+/// Whether `disk` holds a disc: a volume descriptor (ISO 9660 or UDF) at sector 16.
+pub(crate) fn holds_disc(disk: &mut dyn Disk) -> io::Result<bool> {
+    let mut d = [0u8; 8];
+    disk.read_at(16 * USER, &mut d)?;
+    Ok(matches!(
+        &d[1..6],
+        b"CD001" | b"BEA01" | b"NSR02" | b"NSR03" | b"BOOT2" | b"CDW02" | b"TEA01"
+    ))
+}
+
+/// A new Easy CD Creator image holding one data track (an ISO 9660 or UDF disc). It is laid
+/// out in full when created; writes then fill in the user data of its sectors.
+pub(crate) struct CifDisk {
+    file: File,
+    sectors: u64,
+}
+
+impl CifDisk {
+    pub(crate) fn create(path: &Path, size: u64) -> Result<Self> {
+        let sectors = size.div_ceil(USER);
+        // Chunk sizes and offsets kept below 2 GiB, for readers that take them as signed.
+        if sectors < 17 || CIF_DATA + cif_info_size(sectors) + 64 > i32::MAX as u64 {
+            return Err(Error::Invalid(
+                "a CIF image holds a disc of 17 sectors up to about 2 GiB".into(),
+            ));
+        }
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path)?;
+        // Laid out in full here; a half-written file (a full disk, say) is removed.
+        match Self::lay_out(file, sectors) {
+            Ok(file) => Ok(CifDisk { file, sectors }),
+            Err(e) => {
+                let _ = std::fs::remove_file(path);
+                Err(e)
+            }
+        }
+    }
+
+    fn lay_out(file: File, sectors: u64) -> Result<File> {
+        let mut w = io::BufWriter::with_capacity(1 << 20, file);
+        use std::io::Write;
+        w.write_all(&cif_prefix(sectors))?;
+        let blank = [0u8; USER as usize];
+        for lba in 0..sectors {
+            w.write_all(&cif_subheader(lba, sectors))?;
+            w.write_all(&blank)?;
+        }
+        // "ofs ": the offset of each info chunk's form type (one track, so one).
+        let mut ofs = 1u16.to_le_bytes().to_vec();
+        ofs.extend_from_slice(b"RIFF");
+        ofs.extend_from_slice(&(cif_info_size(sectors) as u32).to_le_bytes());
+        ofs.extend_from_slice(b"info");
+        ofs.extend_from_slice(&((CIF_DATA - 4) as u32).to_le_bytes());
+        ofs.extend_from_slice(&[0, 0, 0, 0, 0, 0x10]);
+        w.write_all(&cif_header(b"ofs ", ofs.len() as u64))?;
+        w.write_all(&ofs)?;
+        Ok(w.into_inner().map_err(|e| e.into_error())?)
+    }
+
+    /// File position of virtual byte `offset` and how many bytes of its sector follow it.
+    fn locate(&self, offset: u64) -> (u64, u64) {
+        let (lba, within) = (offset / USER, offset % USER);
+        (CIF_DATA + lba * CIF_STRIDE + 8 + within, USER - within)
+    }
+}
+
+impl Disk for CifDisk {
+    fn size(&self) -> u64 {
+        self.sectors * USER
+    }
+
+    fn sector_size(&self) -> u32 {
+        USER as u32
+    }
+
+    fn read_at(&mut self, mut offset: u64, mut buf: &mut [u8]) -> io::Result<()> {
+        while !buf.is_empty() {
+            let n = if offset >= self.size() {
+                buf.fill(0);
+                buf.len()
+            } else {
+                let (at, room) = self.locate(offset);
+                let n = buf.len().min(room as usize);
+                read_up_to(&mut self.file, at, &mut buf[..n])?;
+                n
+            };
+            offset += n as u64;
+            buf = &mut buf[n..];
+        }
+        Ok(())
+    }
+
+    fn write_at(&mut self, mut offset: u64, mut buf: &[u8]) -> io::Result<()> {
+        use std::io::{Seek, SeekFrom, Write};
+        if offset + buf.len() as u64 > self.size() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "write past the end of the CIF image",
+            ));
+        }
+        while !buf.is_empty() {
+            let (at, room) = self.locate(offset);
+            let n = buf.len().min(room as usize);
+            self.file.seek(SeekFrom::Start(at))?;
+            self.file.write_all(&buf[..n])?;
+            offset += n as u64;
+            buf = &buf[n..];
+        }
+        Ok(())
+    }
+
+    fn sync(&mut self) -> io::Result<()> {
+        self.file.sync_data()
+    }
+
+    fn info(&self) -> ContainerInfo {
+        ContainerInfo::simple(ContainerKind::Cif, "MODE2/2056", self.size())
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -822,6 +1048,83 @@ pub(crate) mod tests {
             CdDisk::open_cif(&path, false),
             Err(Error::Invalid(_))
         ));
+    }
+
+    #[test]
+    fn cif_written_in_roxio_layout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let iso = fake_iso(40);
+        let path = tmp.path().join("new.cif");
+        let mut w = CifDisk::create(&path, iso.len() as u64 - 100).unwrap();
+        assert_eq!(w.size(), iso.len() as u64); // whole sectors
+        w.write_at(0, &iso[..5000]).unwrap();
+        w.write_at(5000, &iso[5000..]).unwrap();
+        assert!(w.write_at(iso.len() as u64 - 1, &[0, 0]).is_err());
+        let mut back = vec![0u8; iso.len()];
+        w.read_at(0, &mut back).unwrap();
+        assert_eq!(back, iso);
+        w.sync().unwrap();
+        drop(w);
+
+        let f = std::fs::read(&path).unwrap();
+        let mut chunks = Vec::new();
+        let mut at = 0;
+        while at + 20 <= f.len() {
+            assert_eq!(&f[at..at + 4], b"RIFF");
+            let size = le32(&f, at + 4) as usize;
+            chunks.push((at, f[at + 8..at + 12].to_vec(), size));
+            at += 8 + size;
+            at += at & 1;
+        }
+        assert_eq!(at, f.len());
+        let forms: Vec<&[u8]> = chunks.iter().map(|c| c.1.as_slice()).collect();
+        assert_eq!(forms, [&b"imag"[..], b"disc", b"info", b"ofs "]);
+        assert_eq!(chunks[0].2, 0x31);
+        assert_eq!(chunks[1].2, 0x156);
+        assert_eq!(chunks[2].0 + 12, CIF_DATA as usize);
+        assert_eq!(chunks[2].2, 4 + 40 * 2056);
+        // The track record: its length, the sector count, Mode 2 form 1 in 2056-byte sectors.
+        assert_eq!(le32(&f, 0x70), 0x128);
+        assert_eq!(le32(&f, 0x74), 40);
+        assert_eq!(le16(&f, 0x7A), 2);
+        assert_eq!(le16(&f, 0x86), 2056);
+        // "ofs " points at the info chunk's form type.
+        let ofs = chunks[3].0 + 20;
+        assert_eq!(le16(&f, ofs), 1);
+        assert_eq!(&f[ofs + 2..ofs + 6], b"RIFF");
+        assert_eq!(le32(&f, ofs + 6) as usize, chunks[2].2);
+        assert_eq!(le32(&f, ofs + 14) as usize, chunks[2].0 + 8);
+        // Subheaders: none in the system area, data after it, end of file on the last.
+        let sub = |lba: usize| &f[CIF_DATA as usize + lba * 2056..][..8];
+        assert_eq!(sub(0), [0; 8]);
+        assert_eq!(sub(16), [0, 0, 8, 0, 0, 0, 8, 0]);
+        assert_eq!(sub(39), [0, 0, 0x89, 0, 0, 0, 0x89, 0]);
+
+        let mut d = CdDisk::open_cif(&path, false).unwrap();
+        assert_eq!(d.info().variant, "MODE2/2056");
+        assert_eq!(read_all(&mut d), iso);
+        assert!(CifDisk::create(&tmp.path().join("tiny.cif"), 16 * 2048).is_err());
+        assert!(!tmp.path().join("tiny.cif").exists());
+
+        // The smallest disc a CIF holds reads back too.
+        let small = &iso[..17 * 2048];
+        let path = tmp.path().join("small.cif");
+        let mut w = CifDisk::create(&path, small.len() as u64).unwrap();
+        w.write_at(0, small).unwrap();
+        drop(w);
+        let mut d = CdDisk::open_cif(&path, false).unwrap();
+        assert_eq!(read_all(&mut d), small);
+
+        // A descriptor whose system identifier starts with "CD001" (as if Easy CD Creator 4's
+        // layout, 8 bytes on) still opens in the layout written.
+        let mut odd = iso.clone();
+        odd[16 * 2048 + 8..16 * 2048 + 14].copy_from_slice(b" CD001");
+        let path = tmp.path().join("odd.cif");
+        let mut w = CifDisk::create(&path, odd.len() as u64).unwrap();
+        w.write_at(0, &odd).unwrap();
+        drop(w);
+        let mut d = CdDisk::open_cif(&path, false).unwrap();
+        assert_eq!(read_all(&mut d), odd);
     }
 
     fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {

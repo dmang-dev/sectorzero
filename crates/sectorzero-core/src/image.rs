@@ -444,7 +444,17 @@ pub fn convert_with_progress(
     let mut from = container::open(src, false, member)?;
     let size = disk_size_of(from.as_mut())?;
     let kind = kind.unwrap_or_else(|| ContainerKind::from_path(dst));
-    let mut to = container::create(dst, kind, size, dynamic, overwrite)?;
+    let mut to: Box<dyn container::Disk> = if kind == ContainerKind::Cif {
+        // A CIF holds a CD's data track, so only a disc goes in.
+        if !container::cd::holds_disc(from.as_mut())? {
+            return Err(Error::Unsupported(
+                "CIF images of anything but a CD or DVD image (ISO 9660 or UDF)".into(),
+            ));
+        }
+        container::create_cif(dst, size, overwrite)?
+    } else {
+        container::create(dst, kind, size, dynamic, overwrite)?
+    };
     let result = container::copy_sparse_progress(from.as_mut(), to.as_mut(), size, progress);
     match result {
         Ok(stored) => Ok(ConvertReport {

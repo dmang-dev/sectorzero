@@ -88,6 +88,7 @@ window.SZ_LOCALES['cs'] = {
   "PC-98 T98-Next hard disk (.nhd)": "Pevný disk PC-98 T98-Next (.nhd)",
   "PC-98 Anex86 hard disk (.hdi)": "Pevný disk PC-98 Anex86 (.hdi)",
   "PC-98 Anex86 floppy (.fdi)": "Disketa PC-98 Anex86 (.fdi)",
+  "Easy CD Creator image (.cif)": "Obraz Easy CD Creator (.cif)",
   "Dynamic (grows as data is written; VHD, VHDX, VMDK, VDI)": "Dynamický (roste se zapsanými daty; VHD, VHDX, VMDK, VDI)",
   "Volume label (optional, up to 11 characters)": "Jmenovka svazku (volitelná, nejvýše 11 znaků)",
   "Cancel": "Zrušit",

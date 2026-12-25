@@ -1,5 +1,5 @@
 //! Additional containers: VHD differencing / undo disks, VDI, QCOW2, split raw sets, PC-98
-//! NHD/HDI/FDI, and the read-only CD images (BIN/CUE, NRG, MDF/MDS).
+//! NHD/HDI/FDI, and the CD images (BIN/CUE, NRG, MDF/MDS read-only; CIF also written).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -389,6 +389,35 @@ fn cd_images_expose_the_iso_volume() {
     let mdf_path = tmp.path().join("disc.mdf");
     fs::write(&mdf_path, &mdf).unwrap();
     images.push((mdf_path, ContainerKind::Mds, "MODE1/2448"));
+    // A CIF written by converting the ISO, and the same disc built straight into a CIF.
+    let cif = tmp.path().join("disc.cif");
+    convert(&iso, None, &cif, None, false, false).unwrap();
+    let built = tmp.path().join("built.cif");
+    let report = build_iso(
+        &src,
+        &built,
+        &IsoBuildOptions {
+            volume_id: "CDTEST".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(report.image_size, fs::metadata(&built).unwrap().len());
+    // Its own build, so its timestamps may differ from the ISO's: compare the files.
+    // Its temporary ISO is gone, and the size reported is the CIF's.
+    let left: Vec<_> = fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".s0-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(probe(&built).unwrap().0.kind, ContainerKind::Cif);
+    let v = Volume::open(&built, &ro()).unwrap();
+    assert_eq!(v.info().unwrap().label, "CDTEST");
+    v.extract("", &tmp.path().join("built-out"), false).unwrap();
+    same_tree(&src, &tmp.path().join("built-out"));
+    drop(v);
+    images.push((cif, ContainerKind::Cif, "MODE2/2056"));
 
     for (i, (path, kind, variant)) in images.iter().enumerate() {
         let (c, layout) = probe(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -412,10 +441,57 @@ fn cd_images_expose_the_iso_volume() {
         convert(path, None, &iso_out, None, false, false).unwrap();
         assert_eq!(fs::read(&iso_out).unwrap(), cooked);
     }
-    for name in ["new.cue", "new.nrg", "new.mds", "new.cif"] {
+    for name in ["new.cue", "new.nrg", "new.mds"] {
         assert!(matches!(
             convert(&iso, None, &tmp.path().join(name), None, false, false),
             Err(Error::Unsupported(_))
         ));
+    }
+    // A CIF holds a disc: no floppies, no empty CIFs, no overwriting without being asked.
+    let floppy = tmp.path().join("floppy.ima");
+    Volume::create(&floppy, f1440(), &CreateOptions::default()).unwrap();
+    let not_disc = tmp.path().join("floppy.cif");
+    assert!(matches!(
+        convert(&floppy, None, &not_disc, None, false, false),
+        Err(Error::Unsupported(_))
+    ));
+    assert!(!not_disc.exists());
+    assert!(matches!(
+        Volume::create(
+            &tmp.path().join("empty.cif"),
+            f1440(),
+            &CreateOptions::default()
+        ),
+        Err(Error::Unsupported(_))
+    ));
+    assert!(convert(&iso, None, &tmp.path().join("disc.cif"), None, false, false).is_err());
+    // Built into the folder it's built from: neither it nor its temporary ISO goes on it.
+    let inside = src.join("inside.cif");
+    let opts = IsoBuildOptions {
+        volume_id: "CDTEST".into(),
+        overwrite: true,
+        ..Default::default()
+    };
+    build_iso(&src, &inside, &opts).unwrap();
+    build_iso(&src, &inside, &opts).unwrap(); // and again over the first one
+    if cfg!(any(windows, target_os = "macos")) {
+        // The same file named in another case (case-insensitive file systems).
+        build_iso(&src, &src.join("INSIDE.CIF"), &opts).unwrap();
+    }
+    let out = tmp.path().join("inside-out");
+    Volume::open(&inside, &ro())
+        .unwrap()
+        .extract("", &out, false)
+        .unwrap();
+    fs::remove_file(&inside).unwrap();
+    same_tree(&src, &out);
+    // A compressed CIF isn't written as a plain one under the compressed name.
+    for name in ["disc.cif.gz", "disc.cif.zip"] {
+        let p = tmp.path().join(name);
+        assert!(matches!(
+            convert(&iso, None, &p, None, false, false),
+            Err(Error::Unsupported(_))
+        ));
+        assert!(!p.exists());
     }
 }
