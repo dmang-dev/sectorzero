@@ -54,7 +54,7 @@ window.SZ_LOCALES['ja'] = {
   "Partition": "パーティション",
   "Folder path": "フォルダーのパス",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "ここにディスク イメージをドロップするか、<strong>開く</strong>または<strong>新規</strong>を使用してください。",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "RAW イメージと分割 RAW イメージ (.ima .img .vfd .flp .dsk .001)、WinImage IMZ/WLZ、VHD (差分ディスクと元に戻すディスクを含む)、VHDX、VMDK、VDI、QCOW2、PC-98 NHD/HDI/FDI (パーティションなしの FAT ボリューム、MBR ディスク、GPT ディスク)、さらに ISO、BIN/CUE、NRG、MDS/MDF の CD イメージを開くことができます。",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "RAW イメージと分割 RAW イメージ (.ima .img .vfd .flp .dsk .001)、WinImage IMZ/WLZ、VHD (差分ディスクと元に戻すディスクを含む)、VHDX、VMDK、VDI、QCOW2、PC-98 NHD/HDI/FDI (パーティションなしの FAT ボリューム、MBR ディスク、GPT ディスク)、さらに ISO、BIN/CUE、NRG、MDS/MDF、CIF の CD イメージを開くことができます。",
   "Name": "名前",
   "Size": "サイズ",
   "Type": "種類",

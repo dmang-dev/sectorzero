@@ -54,7 +54,7 @@ window.SZ_LOCALES['tr'] = {
   "Partition": "Bölüm",
   "Folder path": "Klasör yolu",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "Bir disk görüntüsünü buraya bırakın veya <strong>Aç</strong> ya da <strong>Yeni</strong> düğmesini kullanın.",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "Ham ve bölünmüş ham görüntüleri (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (fark ve geri alma diskleri dahil), VHDX, VMDK, VDI, QCOW2 ve PC-98 NHD/HDI/FDI görüntülerini (yalın FAT birimleri, MBR veya GPT diskleri) ve ayrıca ISO, BIN/CUE, NRG ve MDS/MDF CD görüntülerini açar.",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "Ham ve bölünmüş ham görüntüleri (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (fark ve geri alma diskleri dahil), VHDX, VMDK, VDI, QCOW2 ve PC-98 NHD/HDI/FDI görüntülerini (yalın FAT birimleri, MBR veya GPT diskleri) ve ayrıca ISO, BIN/CUE, NRG, MDS/MDF ve CIF CD görüntülerini açar.",
   "Name": "Ad",
   "Size": "Boyut",
   "Type": "Tür",

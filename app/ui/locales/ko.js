@@ -54,7 +54,7 @@ window.SZ_LOCALES['ko'] = {
   "Partition": "파티션",
   "Folder path": "폴더 경로",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "여기에 디스크 이미지를 끌어다 놓거나 <strong>열기</strong> 또는 <strong>새로 만들기</strong>를 사용하십시오.",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "RAW 이미지와 분할 RAW 이미지(.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD(차이점 보관용 디스크 및 실행 취소 디스크 포함), VHDX, VMDK, VDI, QCOW2, PC-98 NHD/HDI/FDI(파티션 없는 FAT 볼륨, MBR 또는 GPT 디스크)와 ISO, BIN/CUE, NRG, MDS/MDF CD 이미지를 열 수 있습니다.",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "RAW 이미지와 분할 RAW 이미지(.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD(차이점 보관용 디스크 및 실행 취소 디스크 포함), VHDX, VMDK, VDI, QCOW2, PC-98 NHD/HDI/FDI(파티션 없는 FAT 볼륨, MBR 또는 GPT 디스크)와 ISO, BIN/CUE, NRG, MDS/MDF, CIF CD 이미지를 열 수 있습니다.",
   "Name": "이름",
   "Size": "크기",
   "Type": "유형",

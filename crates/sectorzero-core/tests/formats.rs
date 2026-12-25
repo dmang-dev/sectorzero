@@ -412,7 +412,7 @@ fn cd_images_expose_the_iso_volume() {
         convert(path, None, &iso_out, None, false, false).unwrap();
         assert_eq!(fs::read(&iso_out).unwrap(), cooked);
     }
-    for name in ["new.cue", "new.nrg", "new.mds"] {
+    for name in ["new.cue", "new.nrg", "new.mds", "new.cif"] {
         assert!(matches!(
             convert(&iso, None, &tmp.path().join(name), None, false, false),
             Err(Error::Unsupported(_))

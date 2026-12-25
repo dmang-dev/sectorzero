@@ -54,7 +54,7 @@ window.SZ_LOCALES['de'] = {
   "Partition": "Partition",
   "Folder path": "Ordnerpfad",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "Ein Datenträger-Image hierher ziehen oder <strong>Öffnen</strong> bzw. <strong>Neu</strong> verwenden.",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "Öffnet Raw-Images und geteilte Raw-Images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (auch differenzierende und Undo-Datenträger), VHDX, VMDK, VDI, QCOW2 und PC-98 NHD/HDI/FDI (einzelne FAT-Volumes, MBR- oder GPT-Datenträger) sowie ISO-, BIN/CUE-, NRG- und MDS/MDF-CD-Images.",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "Öffnet Raw-Images und geteilte Raw-Images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (auch differenzierende und Undo-Datenträger), VHDX, VMDK, VDI, QCOW2 und PC-98 NHD/HDI/FDI (einzelne FAT-Volumes, MBR- oder GPT-Datenträger) sowie ISO-, BIN/CUE-, NRG-, MDS/MDF- und CIF-CD-Images.",
   "Name": "Name",
   "Size": "Größe",
   "Type": "Typ",

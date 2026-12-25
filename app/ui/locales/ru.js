@@ -54,7 +54,7 @@ window.SZ_LOCALES['ru'] = {
   "Partition": "Раздел",
   "Folder path": "Путь к папке",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "Перетащите сюда образ диска или нажмите <strong>Открыть</strong> или <strong>Создать</strong>.",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "Открывает необработанные образы, в том числе разделённые на части (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (включая разностные диски и диски отмены), VHDX, VMDK, VDI, QCOW2 и PC-98 NHD/HDI/FDI (отдельные тома FAT, диски MBR или GPT), а также образы CD: ISO, BIN/CUE, NRG и MDS/MDF.",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "Открывает необработанные образы, в том числе разделённые на части (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (включая разностные диски и диски отмены), VHDX, VMDK, VDI, QCOW2 и PC-98 NHD/HDI/FDI (отдельные тома FAT, диски MBR или GPT), а также образы CD: ISO, BIN/CUE, NRG, MDS/MDF и CIF.",
   "Name": "Имя",
   "Size": "Размер",
   "Type": "Тип",

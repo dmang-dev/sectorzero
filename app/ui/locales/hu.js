@@ -54,7 +54,7 @@ window.SZ_LOCALES['hu'] = {
   "Partition": "Partíció",
   "Folder path": "Mappa elérési útja",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "Húzzon ide egy lemezképet, vagy használja a <strong>Megnyitás</strong> vagy az <strong>Új</strong> gombot.",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "Megnyitja a nyers és darabolt nyers lemezképeket (.ima .img .vfd .flp .dsk .001), a WinImage IMZ/WLZ, VHD (a különbség- és visszavonólemezeket is), VHDX, VMDK, VDI, QCOW2 és PC-98 NHD/HDI/FDI fájlokat (önálló FAT-kötetek, MBR- vagy GPT-lemezek), valamint az ISO, BIN/CUE, NRG és MDS/MDF CD-lemezképeket.",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "Megnyitja a nyers és darabolt nyers lemezképeket (.ima .img .vfd .flp .dsk .001), a WinImage IMZ/WLZ, VHD (a különbség- és visszavonólemezeket is), VHDX, VMDK, VDI, QCOW2 és PC-98 NHD/HDI/FDI fájlokat (önálló FAT-kötetek, MBR- vagy GPT-lemezek), valamint az ISO, BIN/CUE, NRG, MDS/MDF és CIF CD-lemezképeket.",
   "Name": "Név",
   "Size": "Méret",
   "Type": "Típus",

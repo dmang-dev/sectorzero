@@ -44,7 +44,7 @@ Windows first. Linux builds come from CI; macOS and other platforms come later.
 | QCOW2 (QEMU) | `.qcow2` | ✅ | ✅ | ⚠️ | ✅ | v2/v3, deflate and zstd compressed clusters, backing files; images with internal snapshots open read-only; encrypted ones ❌ |
 | PC-98 | `.nhd` `.hdi` `.fdi` | ✅ | ✅ | ✅ | ✅ | |
 | ISO 9660 CD/DVD | `.iso` | ✅ | ✅ | ⚠️ | ❌ | Built from a folder, optionally bootable (BIOS or UEFI); a file can be replaced in place if the new one fits. DVD, Blu-ray and Windows install ISOs open as UDF |
-| CD images | `.cue` + `.bin`, `.nrg`, `.mds` + `.mdf` | ✅ | ❌ | ❌ | ❌ | MODE1/MODE2, 2048–2448-byte sectors |
+| CD images | `.cue` + `.bin`, `.nrg`, `.mds` + `.mdf`, Easy CD Creator `.cif` | ✅ | ❌ | ❌ | ❌ | MODE1/MODE2, 2048–2448-byte sectors; the first data track opens |
 | OVA (virtual appliance) | `.ova` | ✅ | ❌ | ❌ | ❌ | The disk inside opens (usually a stream-optimized VMDK); `--member` picks one of several |
 | Windows Backup system image | a `WindowsImageBackup` folder | ✅ | ❌ | ❌ | ❌ | Open the drive, the `WindowsImageBackup` folder or a backup folder; the system disk of the newest backup by default, `--member` picks another disk or backup |
 | Macrium Reflect X backup | `.mrimgx` | ✅ | ❌ | ❌ | ❌ | Full, incremental and differential images (the rest of the backup set is found in the same folder), zstd-compressed and password-encrypted ones; `--member` picks a disk of a multi-disk image. Images from Reflect 8 and older (`.mrimg`) ❌ |

@@ -581,3 +581,20 @@ makes UDF 2.50 and later only for BD-R, which the kernel cannot write to, so tho
 volumes are checked empty. Linux hides files whose identifier has the hidden bit
 (mkudffs's "Non-Allocatable Space" on sparable media) unless mounted with `unhide`; SectorZero
 shows them, marked hidden.
+
+Easy CD Creator CIF (2026-12-25, `container/cd.rs`), read-only, like WinImage. No byte-level
+description exists, and the only open-source readers (libmirage, GPL-2; Aaru, LGPL-2.1) were
+not read. The layout came from files alone: two public images attached to Aaru issue #443
+(Easy CD Creator 4.4 and Roxio Easy CD Creator 5.1, kept locally and not committed) and hex
+dumps of six 1997–2001 images on discmaster.textfiles.com. A CIF is a series of top-level chunks:
+"RIFF", a little-endian size, a 12-byte field holding the form type (the other 8 bytes are
+zero in newer files and leftover memory in older ones), the payload, padding to an even
+length. They are "imag" (a placeholder), "disc" (the layout), "info" (the sectors), and in
+newer files "ofs " (chunk offsets) after them. The sectors start right after the info
+chunk's header, stored as 2056 bytes (an 8-byte XA subheader, then the 2048 user bytes) by
+Easy CD Creator 4 and as 2332 bytes (user data first, the last sector cut short) by Roxio
+5. SectorZero finds the framing from the volume descriptor at sector 16. Both sample discs
+hold the same files and extract identically, which checks the two framings against each
+other. Not tried yet: audio, multi-track, multisession and Video CD images, and the "disc" and
+"ofs " fields, which are not needed for the first data track. Nothing creates CIF any more,
+so SectorZero doesn't either. 7-Zip, sometimes said to read CIF, has no CIF handler.

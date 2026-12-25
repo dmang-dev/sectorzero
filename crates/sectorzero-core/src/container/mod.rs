@@ -155,6 +155,8 @@ pub enum ContainerKind {
     Nrg,
     /// Alcohol 120% CD image: MDS descriptor + MDF data (read-only).
     Mds,
+    /// Easy CD Creator / Roxio CD Creator image (read-only).
+    Cif,
     /// Macrium Reflect X backup image (read-only).
     Mrimgx,
     /// A partclone partition image (read-only).
@@ -203,6 +205,7 @@ impl ContainerKind {
             "cue" => ContainerKind::Cue,
             "nrg" => ContainerKind::Nrg,
             "mds" | "mdf" => ContainerKind::Mds,
+            "cif" => ContainerKind::Cif,
             "mrimgx" => ContainerKind::Mrimgx,
             "dmg" => ContainerKind::Dmg,
             "sparseimage" => ContainerKind::SparseImage,
@@ -229,6 +232,7 @@ impl ContainerKind {
             ContainerKind::Cue => "CD image (BIN/CUE)",
             ContainerKind::Nrg => "Nero CD image (NRG)",
             ContainerKind::Mds => "Alcohol 120% CD image (MDF/MDS)",
+            ContainerKind::Cif => "Easy CD Creator image (CIF)",
             ContainerKind::Mrimgx => "Macrium Reflect X image (MRIMGX)",
             ContainerKind::Partclone => "Partclone image",
             ContainerKind::Clonezilla => "Clonezilla image",
@@ -257,6 +261,7 @@ impl ContainerKind {
                 | ContainerKind::Cue
                 | ContainerKind::Nrg
                 | ContainerKind::Mds
+                | ContainerKind::Cif
                 | ContainerKind::Mrimgx
                 | ContainerKind::Partclone
                 | ContainerKind::Clonezilla
@@ -447,6 +452,9 @@ pub(crate) fn open(path: &Path, writable: bool, member: Option<&str>) -> Result<
             writable,
         )?));
     }
+    if cd::looks_like_cif(head) {
+        return Ok(Box::new(cd::CdDisk::open_cif(path, writable)?));
+    }
     if cd::looks_like_mds(head) {
         return Ok(Box::new(cd::CdDisk::open_mds(path, writable)?));
     }
@@ -537,7 +545,7 @@ pub(crate) fn create(
                 "creating split images (create a raw image instead)".into(),
             ));
         }
-        ContainerKind::Cue | ContainerKind::Nrg | ContainerKind::Mds => {
+        ContainerKind::Cue | ContainerKind::Nrg | ContainerKind::Mds | ContainerKind::Cif => {
             return Err(Error::Unsupported(format!(
                 "creating {} files (CD images are read-only; build an ISO instead)",
                 kind.name()

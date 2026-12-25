@@ -54,7 +54,7 @@ window.SZ_LOCALES['zh-TW'] = {
   "Partition": "磁碟分割",
   "Folder path": "資料夾路徑",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "將磁碟映像拖放到這裡，或使用<strong>開啟</strong>或<strong>新增</strong>。",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "可開啟原始映像與分割的原始映像（.ima .img .vfd .flp .dsk .001）、WinImage IMZ/WLZ、VHD（包括差異磁碟與復原磁碟）、VHDX、VMDK、VDI、QCOW2 和 PC-98 NHD/HDI/FDI（無磁碟分割的 FAT 磁碟區、MBR 或 GPT 磁碟），以及 ISO、BIN/CUE、NRG 和 MDS/MDF 光碟映像。",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "可開啟原始映像與分割的原始映像（.ima .img .vfd .flp .dsk .001）、WinImage IMZ/WLZ、VHD（包括差異磁碟與復原磁碟）、VHDX、VMDK、VDI、QCOW2 和 PC-98 NHD/HDI/FDI（無磁碟分割的 FAT 磁碟區、MBR 或 GPT 磁碟），以及 ISO、BIN/CUE、NRG、MDS/MDF 和 CIF 光碟映像。",
   "Name": "名稱",
   "Size": "大小",
   "Type": "類型",

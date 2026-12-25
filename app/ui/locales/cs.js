@@ -54,7 +54,7 @@ window.SZ_LOCALES['cs'] = {
   "Partition": "Oddíl",
   "Folder path": "Cesta ke složce",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "Přetáhněte sem obraz disku nebo použijte <strong>Otevřít</strong> či <strong>Nový</strong>.",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "Otevírá obrazy RAW a dělené obrazy RAW (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (včetně rozdílových disků a disků pro vrácení změn), VHDX, VMDK, VDI, QCOW2 a PC-98 NHD/HDI/FDI (samostatné svazky FAT, disky MBR nebo GPT) a také obrazy CD ISO, BIN/CUE, NRG a MDS/MDF.",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "Otevírá obrazy RAW a dělené obrazy RAW (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (včetně rozdílových disků a disků pro vrácení změn), VHDX, VMDK, VDI, QCOW2 a PC-98 NHD/HDI/FDI (samostatné svazky FAT, disky MBR nebo GPT) a také obrazy CD ISO, BIN/CUE, NRG, MDS/MDF a CIF.",
   "Name": "Název",
   "Size": "Velikost",
   "Type": "Typ",

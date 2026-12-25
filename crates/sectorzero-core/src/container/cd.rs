@@ -1,11 +1,12 @@
-//! CD images, read-only: BIN/CUE, raw 2352-byte BIN without a cue sheet, Nero NRG and Alcohol
-//! 120% MDF/MDS. Each exposes the 2048-byte user data of its first data track as the virtual
+//! CD images, read-only: BIN/CUE, raw 2352-byte BIN without a cue sheet, Nero NRG, Alcohol
+//! 120% MDF/MDS and Easy CD Creator CIF. Each exposes the 2048-byte user data of its first data track as the virtual
 //! disk, so the ISO 9660 reader works on it unchanged.
 //!
 //! Stored sector layouts: cooked 2048 (MODE1/2048), MODE2/2336 (8-byte subheader, then the
 //! user data), and raw 2352 (12-byte sync, 4-byte header, then user data for Mode 1, or an
 //! 8-byte subheader first for Mode 2 form 1), optionally followed by 96 bytes of subchannel
-//! (2448). Audio tracks are skipped.
+//! (2448). Audio tracks are skipped. CIF images also store 2056-byte sectors (subheader, then
+//! user data) and 2332-byte ones (user data first).
 
 use std::fs::File;
 use std::io;
@@ -42,6 +43,11 @@ pub(crate) fn nrg_chunk_offset(tail: &[u8], file_len: u64) -> Option<u64> {
     (off > 0 && off < file_len).then_some(off)
 }
 
+/// An Easy CD Creator image: a series of RIFF chunks, the first of form type "imag".
+pub(crate) fn looks_like_cif(head: &[u8]) -> bool {
+    head.len() >= 12 && head.starts_with(b"RIFF") && &head[8..12] == b"imag"
+}
+
 pub(crate) fn looks_like_mds(head: &[u8]) -> bool {
     head.starts_with(b"MEDIA DESCRIPTOR")
 }
@@ -59,6 +65,8 @@ fn mode_name(t: &Track) -> &'static str {
     match (t.stride, t.user) {
         (2048, _) => "MODE1/2048",
         (2336, _) => "MODE2/2336",
+        (2056, _) => "MODE2/2056",
+        (2332, _) => "MODE2/2332",
         (2352, 16) => "MODE1/2352",
         (2352, _) => "MODE2/2352",
         (_, 16) => "MODE1/2448",
@@ -73,7 +81,7 @@ pub(crate) struct CdDisk {
 }
 
 fn read_only() -> Error {
-    Error::Unsupported("writing CD images (BIN/CUE, NRG and MDF/MDS open read-only)".into())
+    Error::Unsupported("writing CD images (BIN/CUE, NRG, MDF/MDS and CIF open read-only)".into())
 }
 
 /// The user-data offset of raw sectors at `at`, from the sync pattern and mode byte.
@@ -369,6 +377,63 @@ impl CdDisk {
                 .ok_or_else(|| Error::Unsupported("Nero image without a data track".into()))?,
         };
         Ok(Self::new(file, ContainerKind::Nrg, track))
+    }
+
+    // --- CIF -----------------------------------------------------------------------------
+
+    /// Easy CD Creator / Roxio CD Creator image. The file is a series of top-level chunks
+    /// ("RIFF", little-endian size, a 12-byte field naming the form type, then the payload,
+    /// padded to an even length): "imag", "disc" (the layout), "info" (the sectors) and, in
+    /// later versions, "ofs " (chunk offsets). The sectors of the first data track start
+    /// right after the info chunk's header; their stored size varies between versions, so it
+    /// is found from the volume descriptor at sector 16.
+    pub(crate) fn open_cif(path: &Path, writable: bool) -> Result<Self> {
+        if writable {
+            return Err(read_only());
+        }
+        let mut file = File::open(path)?;
+        let len = file.metadata()?.len();
+        let mut at = 0u64;
+        let mut any_info = false;
+        // Each track seems to get its own info chunk (audio ones too), so the first one
+        // whose sectors hold a volume descriptor is the data track.
+        while at + 20 <= len {
+            let mut h = [0u8; 20];
+            read_up_to(&mut file, at, &mut h)?;
+            if &h[..4] != b"RIFF" {
+                break;
+            }
+            let size = u64::from(le32(&h, 4));
+            if size < 12 {
+                break;
+            }
+            if &h[8..12] == b"info" {
+                any_info = true;
+                let start = at + 20;
+                let length = (size - 12).min(len.saturating_sub(start));
+                for (stride, user) in [(2056, 8), (2048, 0), (2332, 0), (2336, 8)] {
+                    let mut t = Track {
+                        start,
+                        stride,
+                        user,
+                        sectors: 0,
+                    };
+                    if length >= 17 * stride && has_volume_descriptor(&mut file, &t)? {
+                        // The last sector may be stored without its unused tail.
+                        t.sectors = (length - user - USER) / stride + 1;
+                        return Ok(Self::new(file, ContainerKind::Cif, t));
+                    }
+                }
+            }
+            at += 8 + size;
+            at += at & 1;
+        }
+        if !any_info {
+            return Err(Error::Invalid("CIF image without an info chunk".into()));
+        }
+        Err(Error::Unsupported(
+            "CIF images without an ISO 9660 or UDF data track".into(),
+        ))
     }
 
     // --- MDF/MDS -------------------------------------------------------------------------
@@ -676,6 +741,87 @@ pub(crate) mod tests {
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].file, "a b.bin");
         assert_eq!(t[0].index1, Some(2 * 75 + 10));
+    }
+
+    /// A CIF chunk: "RIFF", the size, the form type in a 12-byte field (the rest `filler`),
+    /// then the payload, padded to an even length.
+    fn cif_chunk(form: &[u8; 4], filler: u8, data: &[u8]) -> Vec<u8> {
+        let mut c = b"RIFF".to_vec();
+        c.extend_from_slice(&(12 + data.len() as u32).to_le_bytes());
+        c.extend_from_slice(form);
+        c.extend_from_slice(&[filler; 8]);
+        c.extend_from_slice(data);
+        if c.len() % 2 == 1 {
+            c.push(0);
+        }
+        c
+    }
+
+    #[test]
+    fn cif_sector_layouts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let iso = fake_iso(40);
+        // (stored size, user-data offset, bytes missing from the last sector, chunk filler,
+        // with an "ofs " chunk). Easy CD Creator 4 writes 2056-byte sectors with the subheader
+        // first, Roxio 5 2332-byte ones with the user data first and the last one cut short.
+        for (stride, user, cut, filler, ofs) in [
+            (2056usize, 8usize, 0usize, 0u8, true),
+            (2056, 8, 0, 0xCD, false),
+            (2332, 0, 8, 0, true),
+            (2048, 0, 0, 0, false),
+            (2336, 8, 0, 0, false),
+        ] {
+            let mut sectors = Vec::new();
+            for s in iso.chunks(2048) {
+                let mut r = vec![0u8; stride];
+                if user == 8 {
+                    r[..8].copy_from_slice(&[0, 0, 9, 0, 0, 0, 9, 0]);
+                }
+                r[user..user + 2048].copy_from_slice(s);
+                sectors.extend_from_slice(&r);
+            }
+            sectors.truncate(sectors.len() - cut);
+            let mut img = cif_chunk(
+                b"imag",
+                filler,
+                b"%\0\x02\0Placeholder for the image header\0",
+            );
+            img.extend(cif_chunk(b"disc", filler, &[0x5A; 66]));
+            img.extend(cif_chunk(b"info", filler, &sectors));
+            if ofs {
+                img.extend(cif_chunk(b"ofs ", filler, &[1, 0]));
+            }
+            assert!(looks_like_cif(&img));
+            let path = tmp.path().join("disc.cif");
+            std::fs::write(&path, &img).unwrap();
+            let mut d = CdDisk::open_cif(&path, false).unwrap();
+            assert_eq!(d.info().kind, ContainerKind::Cif);
+            assert_eq!(read_all(&mut d), iso, "{stride}");
+            assert!(matches!(
+                CdDisk::open_cif(&path, true),
+                Err(Error::Unsupported(_))
+            ));
+        }
+        // An audio track's info chunk before the data track's.
+        let mut img = cif_chunk(b"imag", 0, &[0; 37]);
+        img.extend(cif_chunk(b"info", 0, &vec![0x33u8; 300 * 2352]));
+        let mut data = Vec::new();
+        for sec in iso.chunks(2048) {
+            data.extend_from_slice(&[0, 0, 9, 0, 0, 0, 9, 0]);
+            data.extend_from_slice(sec);
+        }
+        img.extend(cif_chunk(b"info", 0, &data));
+        let path = tmp.path().join("cd-extra.cif");
+        std::fs::write(&path, &img).unwrap();
+        assert_eq!(read_all(&mut CdDisk::open_cif(&path, false).unwrap()), iso);
+        // Other RIFF files are not CIF, and a CIF needs its info chunk.
+        assert!(!looks_like_cif(b"RIFF\x24\0\0\0WAVEfmt "));
+        let path = tmp.path().join("bad.cif");
+        std::fs::write(&path, cif_chunk(b"imag", 0, &[0; 37])).unwrap();
+        assert!(matches!(
+            CdDisk::open_cif(&path, false),
+            Err(Error::Invalid(_))
+        ));
     }
 
     fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {

@@ -54,7 +54,7 @@ window.SZ_LOCALES['es'] = {
   "Partition": "Partición",
   "Folder path": "Ruta de la carpeta",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "Suelte aquí una imagen de disco o use <strong>Abrir</strong> o <strong>Nueva</strong>.",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "Abre imágenes sin formato, completas o divididas (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (incluidos los discos diferenciales y de deshacer), VHDX, VMDK, VDI, QCOW2 y PC-98 NHD/HDI/FDI (volúmenes FAT sin particiones, discos MBR o GPT), además de imágenes de CD ISO, BIN/CUE, NRG y MDS/MDF.",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "Abre imágenes sin formato, completas o divididas (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (incluidos los discos diferenciales y de deshacer), VHDX, VMDK, VDI, QCOW2 y PC-98 NHD/HDI/FDI (volúmenes FAT sin particiones, discos MBR o GPT), además de imágenes de CD ISO, BIN/CUE, NRG, MDS/MDF y CIF.",
   "Name": "Nombre",
   "Size": "Tamaño",
   "Type": "Tipo",

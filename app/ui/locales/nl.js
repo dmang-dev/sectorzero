@@ -54,7 +54,7 @@ window.SZ_LOCALES['nl'] = {
   "Partition": "Partitie",
   "Folder path": "Mappad",
   "Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.": "Sleep een schijfimage hierheen of gebruik <strong>Openen</strong> of <strong>Nieuw</strong>.",
-  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG and MDS/MDF CD images.": "Opent raw-images en gesplitste raw-images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (ook differentiërende en undo-schijven), VHDX, VMDK, VDI, QCOW2 en PC-98 NHD/HDI/FDI (losse FAT-volumes, MBR- of GPT-schijven), plus ISO-, BIN/CUE-, NRG- en MDS/MDF-cd-images.",
+  "Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.": "Opent raw-images en gesplitste raw-images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (ook differentiërende en undo-schijven), VHDX, VMDK, VDI, QCOW2 en PC-98 NHD/HDI/FDI (losse FAT-volumes, MBR- of GPT-schijven), plus ISO-, BIN/CUE-, NRG-, MDS/MDF- en CIF-cd-images.",
   "Name": "Naam",
   "Size": "Grootte",
   "Type": "Type",
