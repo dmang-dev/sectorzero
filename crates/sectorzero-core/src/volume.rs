@@ -25,6 +25,7 @@ use crate::image::{Image, OpenOptions};
 use crate::iso::{IsoFs, IsoInfo};
 use crate::ntfsfs::NtfsFs;
 use crate::partition::{self, BASIC_DATA, Layout, PartitionInfo, PartitionScheme};
+use crate::udf::{UdfFs, UdfInfo};
 use crate::util::*;
 use crate::window::{Window, lock};
 
@@ -155,6 +156,9 @@ pub struct VolumeInfo {
     /// The APFS container and its volumes (APFS only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apfs: Option<ApfsInfo>,
+    /// UDF details (UDF only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub udf: Option<UdfInfo>,
 }
 
 /// File system for [`Volume::create`].
@@ -216,6 +220,7 @@ enum Fs {
     Ntfs(Box<NtfsFs>),
     Hfs(Box<HfsFs>),
     Apfs(Box<ApfsFs>),
+    Udf(Box<UdfFs>),
 }
 
 /// Result of [`Volume::resize_disk`].
@@ -388,12 +393,35 @@ impl Volume {
             w.read_at(0, &mut head)?;
         }
         boot.copy_from_slice(&head[..512]);
+        // A disc can hold UDF, ISO 9660 or both (a bridge disc, read as UDF unless
+        // `volume` picks ISO 9660).
+        let mut picked = false;
+        let mut bridge = false;
         let fs_name = match &image.layout {
-            Layout::Iso => Some("ISO 9660"),
-            _ => partition::fs_of(&head),
+            Layout::Iso => {
+                let mut probe = w.reopen();
+                let udf = crate::udf::present(&mut probe);
+                let mut pvd = [0u8; 6];
+                let iso = probe.read_at(16 * 2048, &mut pvd).is_ok() && &pvd[1..6] == b"CD001";
+                bridge = udf && iso;
+                let pick = opts.volume.as_deref().map(str::to_ascii_lowercase);
+                picked = match pick.as_deref() {
+                    Some("udf") => udf,
+                    Some("iso" | "iso9660") => iso,
+                    _ => false,
+                };
+                if udf && !(picked && pick.as_deref() != Some("udf")) {
+                    Some("UDF")
+                } else {
+                    Some("ISO 9660")
+                }
+            }
+            _ => partition::fs_of(&head)
+                .or_else(|| crate::udf::present(&mut w.reopen()).then_some("UDF")),
         };
         let fs = match fs_name {
             Some("ISO 9660") => Fs::Iso(Box::new(IsoFs::open(w)?)),
+            Some("UDF") => Fs::Udf(Box::new(UdfFs::open(w, bridge)?)),
             Some("FAT") => {
                 let fs = FileSystem::new(w, FsOptions::new().update_accessed_date(false))
                     .map_err(|e| Error::NotFat(e.to_string()))?;
@@ -419,9 +447,9 @@ impl Volume {
                 });
             }
         };
-        if opts.volume.is_some() && !matches!(fs, Fs::Apfs(_)) {
+        if opts.volume.is_some() && !matches!(fs, Fs::Apfs(_)) && !picked {
             return Err(Error::Invalid(
-                "--volume only applies to APFS containers".into(),
+                "--volume only applies to APFS containers, and to discs with both UDF and ISO 9660 (udf or iso9660)".into(),
             ));
         }
         Ok(Volume {
@@ -786,6 +814,7 @@ impl Volume {
                     container,
                     iso: Some(i.clone()),
                     apfs: None,
+                    udf: None,
                 })
             }
             Fs::Ext(e) => {
@@ -814,6 +843,7 @@ impl Volume {
                     container,
                     iso: None,
                     apfs: None,
+                    udf: None,
                 })
             }
             Fs::Exfat(e) => {
@@ -846,6 +876,7 @@ impl Volume {
                     container,
                     iso: None,
                     apfs: None,
+                    udf: None,
                 })
             }
             Fs::Hfs(h) => {
@@ -889,6 +920,7 @@ impl Volume {
                     container,
                     iso: None,
                     apfs: None,
+                    udf: None,
                 })
             }
             Fs::Apfs(a) => {
@@ -923,6 +955,41 @@ impl Volume {
                     container,
                     iso: None,
                     apfs: Some(i.apfs.clone()),
+                    udf: None,
+                })
+            }
+            Fs::Udf(u) => {
+                let i = u.info();
+                let bs = u64::from(i.block_size);
+                let free = i.free_blocks.unwrap_or(0);
+                let mut fs_type = format!("UDF {}", i.revision);
+                if i.iso9660 {
+                    fs_type.push_str(" + ISO 9660");
+                }
+                Ok(VolumeInfo {
+                    fs_type,
+                    label: u.label(),
+                    volume_id: String::new(),
+                    oem_name: i.recorded_by.clone(),
+                    bytes_per_sector: i.block_size.min(u32::from(u16::MAX)) as u16,
+                    cluster_size: i.block_size,
+                    total_clusters: i.partition_blocks.min(u64::from(u32::MAX)) as u32,
+                    free_clusters: free.min(u64::from(u32::MAX)) as u32,
+                    total_bytes: i.partition_blocks * bs,
+                    free_bytes: free * bs,
+                    volume_offset: offset,
+                    volume_size: size,
+                    layout: self.image.layout.clone(),
+                    partition: self.image.partition.clone(),
+                    media_format: None,
+                    floppy_format: None,
+                    writable: false,
+                    fs_writable: false,
+                    read_only_reason: Some("UDF volumes are read-only".into()),
+                    container,
+                    iso: None,
+                    apfs: None,
+                    udf: Some(i.clone()),
                 })
             }
             Fs::Ntfs(n) => {
@@ -957,6 +1024,7 @@ impl Volume {
                     container,
                     iso: None,
                     apfs: None,
+                    udf: None,
                 })
             }
             Fs::Fat(fs) => {
@@ -1007,6 +1075,7 @@ impl Volume {
                     container,
                     iso: None,
                     apfs: None,
+                    udf: None,
                 })
             }
         }
@@ -1021,6 +1090,7 @@ impl Volume {
             Fs::Ntfs(n) => Ok(n.label()),
             Fs::Hfs(h) => Ok(h.label()),
             Fs::Apfs(a) => Ok(a.label()),
+            Fs::Udf(u) => Ok(u.label()),
             Fs::Fat(fs) => {
                 let label = match fs.read_volume_label_from_root_dir()? {
                     Some(l) => l,
@@ -1045,6 +1115,7 @@ impl Volume {
             Fs::Ntfs(n) => return n.list(&norm(dir)?),
             Fs::Hfs(h) => return h.list(&norm(dir)?),
             Fs::Apfs(a) => return a.list(&norm(dir)?),
+            Fs::Udf(u) => return u.list(&norm(dir)?),
             Fs::Fat(fs) => fs,
         };
         let dir = norm(dir)?;
@@ -1087,6 +1158,7 @@ impl Volume {
             Fs::Ntfs(n) => return n.stat(&norm(path)?),
             Fs::Hfs(h) => return h.stat(&norm(path)?),
             Fs::Apfs(a) => return a.stat(&norm(path)?),
+            Fs::Udf(u) => return u.stat(&norm(path)?),
             Fs::Fat(fs) => fs,
         };
         let path = norm(path)?;
@@ -1116,6 +1188,7 @@ impl Volume {
             Fs::Ntfs(n) => return n.extract(&norm(src)?, dest, overwrite),
             Fs::Hfs(h) => return h.extract(&norm(src)?, dest, overwrite, forks),
             Fs::Apfs(a) => return a.extract(&norm(src)?, dest, overwrite, forks),
+            Fs::Udf(u) => return u.extract(&norm(src)?, dest, overwrite),
             Fs::Fat(fs) => fs,
         };
         let src = norm(src)?;
@@ -1139,6 +1212,7 @@ impl Volume {
             Fs::Ntfs(n) => return n.copy_out(&norm(path)?, out),
             Fs::Hfs(h) => return h.copy_out(&norm(path)?, out),
             Fs::Apfs(a) => return a.copy_out(&norm(path)?, out),
+            Fs::Udf(u) => return u.copy_out(&norm(path)?, out),
             Fs::Fat(fs) => fs,
         };
         let path = norm(path)?;
@@ -1585,6 +1659,9 @@ impl Volume {
             Fs::Hfs(_) => Err(Error::Unsupported("this operation on HFS volumes".into())),
             Fs::Apfs(_) => Err(Error::Unsupported(
                 "writing to APFS volumes (they open read-only)".into(),
+            )),
+            Fs::Udf(_) => Err(Error::Unsupported(
+                "writing to UDF volumes (they open read-only)".into(),
             )),
             Fs::Ext(_) => Err(Error::Unsupported("this operation on ext volumes".into())),
             Fs::Exfat(_) => Err(Error::Unsupported("this operation on exFAT volumes".into())),

@@ -48,7 +48,8 @@ struct Img {
     /// Image inside a WLZ list (number or member name). Default: the first.
     #[arg(long)]
     member: Option<String>,
-    /// Volume of an APFS container (number or name). Default: the first.
+    /// Volume of an APFS container (number or name), or udf / iso9660 on a disc that has both.
+    /// Default: the first volume; UDF on discs.
     #[arg(long)]
     volume: Option<String>,
 }
@@ -1917,7 +1918,10 @@ fn run(cli: Cli) -> Result<()> {
 fn print_layout(layout: &Layout) {
     match layout {
         Layout::BareVolume => row(&t!("layout"), t!("bare volume (no partition table)")),
-        Layout::Iso => row(&t!("layout"), t!("ISO 9660 CD/DVD image")),
+        Layout::Iso => row(
+            &t!("layout"),
+            t!("disc image (ISO 9660 or UDF), no partition table"),
+        ),
         Layout::Unknown => row(&t!("layout"), t!("unknown")),
         Layout::Mbr(parts) | Layout::Gpt(parts) | Layout::Apm(parts) => {
             row(
@@ -1995,6 +1999,8 @@ fn print_volume(i: &VolumeInfo) {
     if !i.oem_name.is_empty() {
         let what = if i.iso.is_some() {
             t!("system")
+        } else if i.udf.is_some() {
+            t!("recorded by")
         } else {
             t!("oem")
         };
@@ -2006,7 +2012,7 @@ fn print_volume(i: &VolumeInfo) {
         &t!("capacity"),
         t!("{} bytes ({} clusters)", i.total_bytes, i.total_clusters),
     );
-    if i.iso.is_none() {
+    if i.iso.is_none() && i.udf.as_ref().is_none_or(|u| u.free_blocks.is_some()) {
         row(
             &t!("free"),
             t!("{} bytes ({} clusters)", i.free_bytes, i.free_clusters),
@@ -2038,6 +2044,41 @@ fn print_volume(i: &VolumeInfo) {
                 String::new()
             };
             row(&label, what);
+        }
+    }
+    if let Some(udf) = &i.udf {
+        let kind = match udf.partition_kind.as_str() {
+            "sparable" => t!("sparable (rewritable discs)"),
+            "virtual" => t!("virtual (CD-R, with an allocation table)"),
+            "metadata" => t!("metadata (UDF 2.50 and later)"),
+            _ => t!("physical"),
+        };
+        let access = match udf.access.as_str() {
+            "read-only" => t!("read-only"),
+            "write-once" => t!("write-once"),
+            "rewritable" => t!("rewritable"),
+            "overwritable" => t!("overwritable"),
+            _ => String::new(),
+        };
+        if access.is_empty() {
+            row(&t!("partition"), kind);
+        } else {
+            row(&t!("partition"), format!("{kind}, {access}"));
+        }
+        if let (Some(files), Some(folders)) = (udf.files, udf.folders) {
+            row(&t!("contents"), t!("{} files, {} folders", files, folders));
+        }
+        if !udf.file_set.is_empty() && udf.file_set != i.label {
+            row(&t!("file set"), &udf.file_set);
+        }
+        if !udf.recorded.is_empty() {
+            row(&t!("created"), &udf.recorded);
+        }
+        if udf.closed == Some(false) {
+            row(
+                &t!("integrity"),
+                t!("open (the volume was not closed cleanly)"),
+            );
         }
     }
     if let Some(iso) = &i.iso {
@@ -2094,6 +2135,11 @@ fn label_width() -> usize {
             t!("serial"),
             t!("system"),
             t!("oem"),
+            t!("recorded by"),
+            t!("partition"),
+            t!("contents"),
+            t!("file set"),
+            t!("integrity"),
             t!("sector size"),
             t!("cluster size"),
             t!("capacity"),

@@ -1,0 +1,85 @@
+name: UDF oracle
+
+# Linux (mkudffs and the kernel's UDF driver, genisoimage), macOS (hdiutil makehybrid) and
+# Windows (diskpart's UDF format) write UDF volumes of every revision; s0 must extract them as
+# each system shows them when mounted. See .github/oracle/udf.sh and udf_windows.ps1.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'oracle/**']
+    paths:
+      - crates/sectorzero-core/src/udf.rs
+      - .github/oracle/udf.sh
+      - .github/oracle/udf_windows.ps1
+      - .github/oracle/udf_tree.py
+      - .github/workflows/oracle-udf.yml
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  unix:
+    name: UDF on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install udftools and genisoimage
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q udftools genisoimage
+
+      - name: Build s0
+        run: cargo build --release --locked -p sectorzero-cli
+
+      - name: Cross-check
+        run: bash .github/oracle/udf.sh target/release/s0 "$RUNNER_TEMP/udf-oracle"
+
+      - name: Upload samples and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: udf-oracle-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/udf-oracle/samples
+            ${{ runner.temp }}/udf-oracle/out
+          if-no-files-found: warn
+
+  windows:
+    name: UDF on windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build s0
+        run: cargo build --release --locked -p sectorzero-cli
+
+      - name: Cross-check with Windows
+        shell: pwsh
+        run: .github/oracle/udf_windows.ps1 target/release/s0.exe "$env:RUNNER_TEMP\udf-oracle"
+
+      - name: Upload samples and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: udf-oracle-Windows
+          path: |
+            ${{ runner.temp }}/udf-oracle/samples
+            ${{ runner.temp }}/udf-oracle/out
+          if-no-files-found: warn

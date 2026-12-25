@@ -43,7 +43,7 @@ Windows first. Linux builds come from CI; macOS and other platforms come later.
 | VDI (VirtualBox) | `.vdi` | ✅ | ✅ | ✅ | ✅ | Fixed, dynamic and differencing (snapshots; the parent is found by UUID next to it, in the folder above or through the `.vbox` file) |
 | QCOW2 (QEMU) | `.qcow2` | ✅ | ✅ | ⚠️ | ✅ | v2/v3, deflate and zstd compressed clusters, backing files; images with internal snapshots open read-only; encrypted ones ❌ |
 | PC-98 | `.nhd` `.hdi` `.fdi` | ✅ | ✅ | ✅ | ✅ | |
-| ISO 9660 CD/DVD | `.iso` | ✅ | ✅ | ⚠️ | ❌ | Built from a folder, optionally bootable (BIOS or UEFI); a file can be replaced in place if the new one fits |
+| ISO 9660 CD/DVD | `.iso` | ✅ | ✅ | ⚠️ | ❌ | Built from a folder, optionally bootable (BIOS or UEFI); a file can be replaced in place if the new one fits. DVD, Blu-ray and Windows install ISOs open as UDF |
 | CD images | `.cue` + `.bin`, `.nrg`, `.mds` + `.mdf` | ✅ | ❌ | ❌ | ❌ | MODE1/MODE2, 2048–2448-byte sectors |
 | OVA (virtual appliance) | `.ova` | ✅ | ❌ | ❌ | ❌ | The disk inside opens (usually a stream-optimized VMDK); `--member` picks one of several |
 | Windows Backup system image | a `WindowsImageBackup` folder | ✅ | ❌ | ❌ | ❌ | Open the drive, the `WindowsImageBackup` folder or a backup folder; the system disk of the newest backup by default, `--member` picks another disk or backup |
@@ -69,6 +69,7 @@ converted from.
 | APFS (Mac) | ✅ | ❌ | ❌ | view only | Containers with several volumes (`--volume` picks one); files macOS compressed (zlib, LZVN, LZFSE), symlinks, hard links, resource forks and Finder info (as AppleDouble or MacBinary). Encrypted and sealed system volumes ❌ |
 | NTFS | ✅ | ❌ | ❌ | view only | Compressed and encrypted files are refused |
 | ISO 9660 + Joliet + Rock Ridge | ✅ | ⚠️ | ✅ | view only | Replace a file in place; El Torito boot images |
+| UDF 1.02–2.60 | ✅ | ❌ | ❌ | view only | DVD and Blu-ray discs, Windows install ISOs, disks formatted with UDF (also in a partition); sparable partitions (rewritable discs), virtual ones (CD-R) and metadata partitions (2.50 and later), symlinks, hard links. A disc with both UDF and ISO 9660 opens as UDF (`--volume iso9660` for the other) |
 
 ### Disk layouts
 
@@ -170,6 +171,16 @@ language. Catalogs live in `app/ui/locales/` (checked by `node app/i18n-check.mj
   of 16 to 32768 sectors, 4096-byte sectors, odd sizes and up to 155 segment files read byte
   for byte like the source disk, and damaged chunks are reported. No file from EnCase or FTK
   Imager itself has been tried yet.
+- **UDF:** checked in CI on three systems (`.github/oracle/udf.sh`, `udf_windows.ps1`): on Linux,
+  mkudffs formats UDF 1.02, 1.50 and 2.01 volumes with 512-, 2048- and 4096-byte blocks, as
+  hard disks, DVD-RAM and rewritable CD/DVD (sparable partitions), and the kernel fills them
+  with 2,000 files in one folder, block-boundary sizes, fragmented files, Unicode and
+  200-character names, symlinks and hard links; genisoimage makes a UDF + ISO 9660 bridge disc;
+  Windows formats VHD partitions with UDF 1.02 to 2.50 (metadata partitions, also with
+  duplicated metadata) and fills them; macOS makes discs with `hdiutil makehybrid` (UDF 1.02 and 1.50).
+  The files SectorZero extracts match each system's read-only mount. CD-R (virtual partition)
+  and BD-R 2.50/2.60 volumes from mkudffs are checked empty only, since nothing there writes
+  files to them; real pressed DVDs and Blu-ray discs have not been tried yet.
 
 **Not yet** (see RESEARCH.md §5): low-level floppy formatting, writing to NTFS, writing to ISO
 images beyond in-place replacement, resizing non-FAT partitions.
@@ -253,6 +264,7 @@ s0 new stick.img -s 8G -t mbr --fs exfat -l DATA   # exFAT
 s0 new mac.img -f zip100 --fs hfs -l Zip     # Mac-formatted Zip (Apple partition map); -f 1440 --fs hfs for a Mac floppy
 s0 extract mac.img -o .\out --forks appledouble   # Mac resource forks as ._ files (or macbinary); inject takes the same
 s0 ls backup.dmg --volume Data              # one volume of an APFS container (number or name; info lists them)
+s0 ls win11.iso --volume iso9660             # the ISO 9660 side of a UDF disc (UDF is read by default)
 s0 inject boot.ima .\files\* --to /tools     # copy files in (folders recurse)
 s0 ls boot.ima -r                            # list everything
 s0 extract boot.ima /tools -o .\out          # copy out (no path = everything)
@@ -289,7 +301,8 @@ s0 boot-image cd.iso -o boot.ima
 ```
 
 Add `--json` to any command for machine-readable output. For WLZ files, `--member` picks the image;
-for APFS containers, `--volume` picks the volume.
+for APFS containers, `--volume` picks the volume, and on discs with both UDF and ISO 9660,
+`--volume udf` or `--volume iso9660` picks the file system.
 `--lang de` (or any of the languages above) translates messages and `--help`; JSON output stays as is.
 
 ## License policy

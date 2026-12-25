@@ -24,6 +24,7 @@ mod iso_build;
 mod listing;
 mod ntfsfs;
 mod partition;
+mod udf;
 mod util;
 mod volume;
 mod window;
@@ -50,6 +51,7 @@ pub use iso::{BootEntry, IsoInfo};
 pub use iso_build::{BootPlatform, IsoBuildOptions, IsoBuildReport, build_iso};
 pub use listing::{ListingFormat, render_listing};
 pub use partition::{Layout, PartitionInfo, PartitionScheme};
+pub use udf::UdfInfo;
 pub use volume::{
     Attributes, CreateOptions, DiskResize, Entry, ForkMode, FsKind, MacInfo, PartitionResize,
     Stats, Volume, VolumeInfo,

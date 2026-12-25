@@ -37,7 +37,10 @@ only that document was read, no libewf code, which is LGPL; ewfacquire from libe
 as a black-box test oracle in CI), and Apple's "Apple File System Reference" for APFS (the
 decmpfs compression layout, which that reference does not cover, follows public descriptions
 of the format and was confirmed against files macOS compressed; `afsctool` and `ditto` only
-compress test files in CI, as black-box tools). No code from e2fsprogs or Linux
+compress test files in CI, as black-box tools), and ECMA-167 with OSTA's "Universal Disk
+Format Specification" (revisions 1.02 to 2.60) for UDF (mkudffs and genisoimage, both GPL,
+`hdiutil makehybrid` and Windows' UDF format only make test volumes in CI, as black-box
+tools; no udftools or Linux UDF code was read). No code from e2fsprogs or Linux
 (both GPL) was used; Linux and e2fsck serve only as test oracles in a virtual machine. The WinImage SDK was used only as an external
 test oracle on a developer machine. None of it is in this repository or linked into the program.
 

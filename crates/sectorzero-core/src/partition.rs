@@ -65,7 +65,8 @@ impl PartitionInfo {
 pub enum Layout {
     /// A file system at offset 0 with no partition table (floppies, WinImage volume images).
     BareVolume,
-    /// An ISO 9660 / Joliet CD or DVD image.
+    /// A CD, DVD or Blu-ray image (ISO 9660, UDF or both), or a disk formatted with UDF
+    /// without a partition table.
     Iso,
     Mbr(Vec<PartitionInfo>),
     Gpt(Vec<PartitionInfo>),
@@ -192,7 +193,13 @@ fn read_head(disk: &mut dyn Disk, offset: u64, len: usize) -> io::Result<Vec<u8>
 }
 
 fn probe_fs(disk: &mut dyn Disk, offset: u64) -> io::Result<Option<&'static str>> {
-    Ok(fs_of(&read_head(disk, offset, 2048)?))
+    Ok(fs_of(&read_head(disk, offset, 2048)?).or_else(|| is_udf(disk, offset).then_some("UDF")))
+}
+
+/// Whether a UDF volume starts at `offset` (its recognition sequence names one).
+pub(crate) fn is_udf(disk: &mut dyn Disk, offset: u64) -> bool {
+    let len = disk.size().saturating_sub(offset);
+    crate::udf::recognized(len, |at, b| disk.read_at(offset + at, b).is_ok())
 }
 
 pub(crate) fn is_iso(disk: &mut dyn Disk) -> io::Result<bool> {
@@ -218,7 +225,7 @@ pub(crate) fn detect(disk: &mut dyn Disk) -> Result<Layout> {
     {
         return Ok(Layout::BareVolume);
     }
-    if is_iso(disk)? {
+    if is_iso(disk)? || is_udf(disk, 0) {
         return Ok(Layout::Iso);
     }
     if &s0[0..2] == b"ER"

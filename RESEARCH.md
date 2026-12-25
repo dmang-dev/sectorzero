@@ -548,3 +548,36 @@ volumes, LZBITMAP (13/14) and dataless (5) files are refused. A container gets o
 volumes in disk images, and the files s0 extracts (data, links, dates, AppleDouble forks)
 must match the read-only mount. Not tried yet: snapshots (the current state is read), sealed
 system volumes, Fusion containers, block sizes other than 4096, and images of real Macs.
+
+UDF (2026-12-24, `udf.rs`), read-only, from ECMA-167 (3rd edition) and OSTA's "Universal Disk
+Format Specification" 1.02 to 2.60. The volume recognition sequence must start at byte 32768
+with `BEA01` and hold `NSR02` or `NSR03` (empty 2048-byte slots are allowed only between
+descriptors, for blocks larger than 2048 bytes; without that rule a partitioned disk whose
+first partition starts within the sequence's reach looked like a UDF disc). The block size is
+the one for which an anchor (block 256, the last block, 256 before it, or 512) carries a valid
+tag with its own location. The newest primary, logical volume and partition descriptors of the
+main volume descriptor sequence are used, or of the reserve one. Every tag's checksum and CRC
+(CRC-ITU-T over the descriptor) are checked, and file entries must carry their own location.
+Partition maps: type 1 (physical), and type 2 sparable (a sparing table remaps packets of
+rewritable discs), virtual (CD-R: the virtual allocation table, a UDF 2.00 file type 248 or a
+1.50 file ending in `*UDF Virtual Alloc Tbl`, is the file entry in the last recorded block;
+images padded with zeros after the last session are searched from their last non-zero block)
+and metadata (UDF 2.50 and later: file entries and folders live in a metadata file, or its
+mirror if it is damaged). File entries and extended file entries; short, long and extended
+allocation descriptors, continued through allocation extent descriptors; data embedded in the
+entry; unrecorded and unallocated extents read as zeros; strategy 4096 indirect entries.
+Names are OSTA compressed Unicode (8- or 16-bit). Symbolic links are path components.
+Timestamps are converted with their time zone. On a bridge disc UDF is read, like Windows and
+Linux do; `--volume iso9660` reads the ISO 9660 side. The revision shown is the domain
+identifier's (falling back to the integrity descriptor's minimum read revision; the maximum
+write revision there is the writer's, not the volume's). Named streams and extended attributes
+are not read. Cross-checked in CI (`.github/oracle/udf.sh`, `udf_windows.ps1`, workflow
+`oracle-udf.yml`) against the Linux kernel (mkudffs formats, the kernel fills and mounts),
+genisoimage bridge discs, Windows (diskpart's UDF format, revisions 1.02 to 2.50; it refuses
+2.60) and macOS (`hdiutil makehybrid`, which writes UDF 1.02 when asked for it and 1.50 for any later revision
+and stores symbolic links as plain text rather than path components; SectorZero reads such
+targets as text, since no component list can start with a printable character). mkudffs
+makes UDF 2.50 and later only for BD-R, which the kernel cannot write to, so those and CD-R
+volumes are checked empty. Linux hides files whose identifier has the hidden bit
+(mkudffs's "Non-Allocatable Space" on sparable media) unless mounted with `unhide`; SectorZero
+shows them, marked hidden.
