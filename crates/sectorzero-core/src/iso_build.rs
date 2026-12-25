@@ -66,6 +66,25 @@ struct Node {
     joliet_size: u32,
 }
 
+/// What identifies a file however its path is spelled: device and inode on Unix, the
+/// canonical path (which Windows gives in the case stored on disk) elsewhere.
+#[cfg(unix)]
+type FileId = (u64, u64);
+#[cfg(not(unix))]
+type FileId = PathBuf;
+
+#[cfg(unix)]
+fn file_id(p: &Path) -> Option<FileId> {
+    use std::os::unix::fs::MetadataExt;
+    let m = fs::metadata(p).ok()?;
+    Some((m.dev(), m.ino()))
+}
+
+#[cfg(not(unix))]
+fn file_id(p: &Path) -> Option<FileId> {
+    fs::canonicalize(p).ok()
+}
+
 /// The folder tree under `root`, leaving out the files in `skip` (the image being written,
 /// when it sits inside the folder).
 fn scan(root: &Path, skip: &[&Path]) -> Result<Vec<Node>> {
@@ -76,33 +95,38 @@ fn scan(root: &Path, skip: &[&Path]) -> Result<Vec<Node>> {
             root.display()
         )));
     }
-    // Compared by canonical path (however the name was typed: case, short name, a junction);
-    // only the entries of a folder holding a skipped file are looked up.
-    let skip: Vec<PathBuf> = skip
-        .iter()
-        .filter_map(|p| fs::canonicalize(p).ok())
-        .collect();
+    // The files to leave out, however their names were typed (case, short names, links).
+    let skip: Vec<FileId> = skip.iter().filter_map(|p| file_id(p)).collect();
     let mut nodes = vec![node(root.to_path_buf(), String::new(), &meta, 0)];
     let mut i = 0;
     while i < nodes.len() {
         if nodes[i].is_dir {
             let mut kids: Vec<_> = fs::read_dir(&nodes[i].host)?.collect::<io::Result<_>>()?;
             kids.sort_by_key(|k| k.file_name());
-            let here = match skip.is_empty() {
-                true => None,
-                false => fs::canonicalize(&nodes[i].host).ok(),
+            // On Windows only the entries of a folder holding a skipped file are looked up.
+            #[cfg(not(unix))]
+            let watch: Vec<&FileId> = match skip.is_empty() {
+                true => Vec::new(),
+                false => {
+                    let here = fs::canonicalize(&nodes[i].host).ok();
+                    skip.iter()
+                        .filter(|s| here.is_some() && s.parent() == here.as_deref())
+                        .collect()
+                }
             };
-            let watch: Vec<&PathBuf> = skip
-                .iter()
-                .filter(|s| here.is_some() && s.parent() == here.as_deref())
-                .collect();
             for k in kids {
-                if !watch.is_empty()
-                    && fs::canonicalize(k.path()).is_ok_and(|p| watch.contains(&&p))
-                {
+                let m = fs::metadata(k.path())?;
+                #[cfg(unix)]
+                let skipped = {
+                    use std::os::unix::fs::MetadataExt;
+                    skip.contains(&(m.dev(), m.ino()))
+                };
+                #[cfg(not(unix))]
+                let skipped = !watch.is_empty()
+                    && fs::canonicalize(k.path()).is_ok_and(|p| watch.contains(&&p));
+                if skipped {
                     continue;
                 }
-                let m = fs::metadata(k.path())?;
                 if !m.is_dir() && m.len() > MAX_FILE {
                     return Err(Error::Unsupported(format!(
                         "files of 4 GiB or more in ISO images ({})",
