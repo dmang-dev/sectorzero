@@ -93,7 +93,12 @@ def scan(root):
             key = nfc(f"{rel}/{name}" if rel else name)
             st = os.lstat(p)
             if os.path.islink(p):
-                out[key] = {"type": "link", "target": os.readlink(p)}
+                # macOS 15 cannot read back the links makehybrid writes (error 10000).
+                try:
+                    target = os.readlink(p)
+                except OSError:
+                    target = None
+                out[key] = {"type": "link", "target": target}
                 if name in dirs:
                     dirs.remove(name)
             elif name in dirs:
@@ -136,7 +141,7 @@ def compare(ref, got, times=True):
                     problems.append(f"{k}: contents differ ({x['size']} vs {y['size']} bytes)")
                 elif times and abs(x["mtime"] - y["mtime"]) > 2:
                     problems.append(f"{k}: modified {x['mtime']} vs {y['mtime']}")
-            elif x["type"] == "link" and x["target"] != y["target"]:
+            elif x["type"] == "link" and x["target"] is not None and x["target"] != y["target"]:
                 problems.append(f"{k}: link to {x['target']!r} vs {y['target']!r}")
     for p in problems[:40]:
         print(p)

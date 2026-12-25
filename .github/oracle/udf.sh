@@ -175,12 +175,11 @@ macos() {
   NOTIMES=--no-times check mac-bridge.iso src
   check_info "mac-bridge" "\+ ISO 9660" mac-bridge.iso
   check_info "mac-bridge as ISO 9660" "file system +ISO 9660" mac-bridge.iso --volume iso9660
-  # The sample: a makehybrid disc from a tiny tree, with a manifest of the mount.
+  # The sample: a makehybrid disc from a tiny tree, with a manifest of that tree (some macOS
+  # versions cannot read the disc's links back).
   python3 "$TREE" populate tiny --tiny
   hdiutil makehybrid -quiet -udf -udf-volume-name "SZ MAC" -o tiny-mac.iso tiny &&
-    dev=$(hdiutil attach -nobrowse -readonly -mountpoint "$W/mnt" tiny-mac.iso | head -1 | cut -f1 | tr -d ' ') &&
-    python3 "$TREE" manifest mnt samples/mac.json &&
-    hdiutil detach -quiet "$dev" &&
+    python3 "$TREE" manifest tiny samples/mac.json &&
     gzip -9 -c tiny-mac.iso > samples/mac.iso.gz
 }
 
