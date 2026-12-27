@@ -1132,7 +1132,7 @@ impl ApfsFs {
                         if !overwrite {
                             return Err(Error::Exists(target.display().to_string()));
                         }
-                        let _ = fs::remove_file(&target);
+                        let _ = std::fs::remove_file(&target);
                     }
                     std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(&t), &target)?;
                     stats.files += 1;

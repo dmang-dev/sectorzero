@@ -191,6 +191,8 @@ fn ansi_encode(cp: u32, text: &str) -> Option<Vec<u8>> {
     cp1252_encode(text)
 }
 
+// Off Windows only the tests use it.
+#[cfg_attr(not(windows), allow(dead_code))]
 const CP_UTF8: u32 = 65001;
 
 #[cfg(windows)]
