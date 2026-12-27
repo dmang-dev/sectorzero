@@ -1192,7 +1192,7 @@ impl Volume {
             Fs::Fat(fs) => fs,
         };
         let src = norm(src)?;
-        fs::create_dir_all(dest)?;
+        make_host_dir(dest)?;
         let mut stats = Stats::default();
         if src.is_empty() {
             extract_dir(fs.root_dir(), dest, overwrite, &mut stats)?;
@@ -1723,9 +1723,9 @@ fn ensure_dir<'a>(fs: &'a FatFs, path: &str) -> Result<FatDir<'a>> {
 }
 
 fn extract_entry(e: &FatEntry<'_>, dest: &Path, overwrite: bool, stats: &mut Stats) -> Result<()> {
-    let target = dest.join(host_safe_name(&e.file_name()));
+    let target = host_target(dest, &e.file_name());
     if e.is_dir() {
-        fs::create_dir_all(&target)?;
+        make_host_dir(&target)?;
         stats.dirs += 1;
         extract_dir(e.to_dir(), &target, overwrite, stats)
     } else {
@@ -1733,7 +1733,7 @@ fn extract_entry(e: &FatEntry<'_>, dest: &Path, overwrite: bool, stats: &mut Sta
             return Err(Error::Exists(target.display().to_string()));
         }
         let mut src = e.to_file();
-        let mut out = File::create(&target)?;
+        let mut out = create_host_file(&target)?;
         stats.bytes += io::copy(&mut src, &mut out)?;
         stats.files += 1;
         if let Some(t) = to_system_time(e.modified()) {
@@ -1917,6 +1917,28 @@ pub(crate) fn join(dir: &str, name: &str) -> String {
     } else {
         format!("{dir}/{name}")
     }
+}
+
+/// Where an extractor writes the entry `name` of a folder extracted to `dest`: the name made
+/// safe for the host ([`host_safe_name`]).
+pub(crate) fn host_target(dest: &Path, name: &str) -> std::path::PathBuf {
+    dest.join(host_safe_name(name))
+}
+
+/// An I/O error that starts with the host path it happened on.
+fn on_host(path: &Path, e: io::Error) -> Error {
+    Error::Io(io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+}
+
+/// Make the host folder an extracted folder goes to (and its missing parents); an error
+/// names it.
+pub(crate) fn make_host_dir(path: &Path) -> Result<()> {
+    fs::create_dir_all(path).map_err(|e| on_host(path, e))
+}
+
+/// Create the host file an extracted file is written to; an error names it.
+pub(crate) fn create_host_file(path: &Path) -> Result<File> {
+    File::create(path).map_err(|e| on_host(path, e))
 }
 
 /// A name read from an image must not escape the destination folder on the host.

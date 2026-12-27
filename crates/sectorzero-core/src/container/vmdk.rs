@@ -66,6 +66,8 @@ pub(crate) struct VmdkDisk {
     /// Snapshots: the parent that supplies the grains the snapshot never wrote.
     parent: Option<Box<dyn Disk>>,
     parent_path: Option<PathBuf>,
+    /// The extent files besides the opened file.
+    extent_files: Vec<PathBuf>,
     /// Where the descriptor text is (file, byte offset, text), to give it a new CID before
     /// the first change; `None` once that is done (or for a disk without a descriptor).
     cid_at: Option<(PathBuf, u64, Vec<u8>)>,
@@ -417,6 +419,15 @@ impl Sparse {
     }
 }
 
+/// The extent a fixed (monolithicFlat) VMDK created at `path` keeps its data in.
+pub(crate) fn flat_path(path: &Path) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "disk".into());
+    path.with_file_name(format!("{stem}-flat.vmdk"))
+}
+
 impl VmdkDisk {
     pub(crate) fn open(path: &Path, writable: bool) -> Result<Self> {
         let mut file = File::options().read(true).write(writable).open(path)?;
@@ -469,6 +480,7 @@ impl VmdkDisk {
                 create_type: "monolithicSparse".into(),
                 parent: None,
                 parent_path: None,
+                extent_files: Vec::new(),
                 cid_at: None,
             });
         };
@@ -512,6 +524,7 @@ impl VmdkDisk {
                 .count()
                 == 1;
         let mut extents = Vec::new();
+        let mut extent_files = Vec::new();
         let mut start = 0u64;
         for (access, sectors, kind, name, offset) in d.extents {
             let len = sectors * SECTOR;
@@ -529,6 +542,7 @@ impl VmdkDisk {
                 "ZERO" => Kind::Zero,
                 "FLAT" | "VMFS" => {
                     let p = resolve(&name)?;
+                    extent_files.push(p.clone());
                     let f = File::options()
                         .read(true)
                         .write(ext_writable)
@@ -556,6 +570,7 @@ impl VmdkDisk {
                         (_, other) => {
                             own_sparse = other;
                             let p = resolve(&name)?;
+                            extent_files.push(p.clone());
                             let f = File::options()
                                 .read(true)
                                 .write(ext_writable)
@@ -587,16 +602,13 @@ impl VmdkDisk {
             create_type: d.create_type,
             parent,
             parent_path,
+            extent_files,
             cid_at: if writable { cid_at } else { None },
         })
     }
 
     pub(crate) fn create(path: &Path, size: u64, dynamic: bool) -> Result<Self> {
         let sectors = size / SECTOR;
-        let stem = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "disk".into());
         let file_name = path
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
@@ -653,8 +665,11 @@ impl VmdkDisk {
             file.write_all(&meta)?;
             file.sync_all()?;
         } else {
-            let flat_name = format!("{stem}-flat.vmdk");
-            let flat = path.with_file_name(&flat_name);
+            let flat = flat_path(path);
+            let flat_name = flat
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let f = File::options()
                 .read(true)
                 .write(true)
@@ -902,6 +917,15 @@ impl Disk for VmdkDisk {
         let mut info = ContainerInfo::simple(ContainerKind::Vmdk, &self.create_type, self.size);
         info.parent = self.parent_path.as_ref().map(|p| p.display().to_string());
         info
+    }
+
+    fn backing_files(&self) -> Vec<PathBuf> {
+        let mut files = self.extent_files.clone();
+        files.extend(super::parent_files(
+            self.parent_path.as_deref(),
+            self.parent.as_deref(),
+        ));
+        files
     }
 
     fn is_allocated(&mut self, offset: u64, len: u64) -> io::Result<bool> {

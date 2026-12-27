@@ -756,6 +756,13 @@ impl Disk for VhdDisk {
         info
     }
 
+    fn backing_files(&self) -> Vec<PathBuf> {
+        super::parent_files(
+            self.parent_path.as_deref(),
+            self.parent.as_deref().map(|p| p as &dyn Disk),
+        )
+    }
+
     fn is_allocated(&mut self, offset: u64, len: u64) -> io::Result<bool> {
         let Some(d) = &self.dynamic else {
             return Ok(true);

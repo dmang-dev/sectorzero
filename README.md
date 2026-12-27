@@ -36,7 +36,9 @@ Windows first. Linux builds come from CI; macOS and other platforms come later.
 | Raw sector image | `.ima` `.img` `.vfd` `.flp` `.dsk` | ✅ | ✅ | ✅ | ✅ | Short ("truncated") images open as if padded with zeros |
 | Split raw image | `.001` `.002` … | ✅ | ❌ | ✅ | ❌ | |
 | WinImage IMZ | `.imz` | ✅ | ✅ | ✅ | ✅ | Optional password (AES-128): open, create, set, change or remove |
-| WLZ (several images in one zip) | `.wlz` | ✅ | ❌ | ✅ | ❌ | Optional password; `--member` picks the image |
+| WLZ (several images in one zip) | `.wlz` | ✅ | ✅ | ✅ | ❌ | Optional password; `--member` picks the image; made from several images with `s0 list` |
+| Image list | `.wil` | ✅ | ✅ | ✅ | ❌ | A text file naming image files, plus a comment; `--member` picks the image, and changes go to that image. Made with `s0 list`; a set moved to another folder still opens |
+| Batch file | `.bwz` | — | ✅ | — | — | Not an image: saved batch settings (image files or numbered folders turned into image sets, lists or extracted files). Made, saved and run with `s0 batch`; batches that read or write floppy drives are not run yet |
 | VHD (Virtual PC, Hyper-V) | `.vhd` `.vud` | ✅ | ✅ | ✅ | ✅ | Fixed, dynamic and differencing (new ones with `s0 diff`); Virtual PC undo disks |
 | VHDX (Hyper-V) | `.vhdx` `.avhdx` | ✅ | ✅ | ✅ | ✅ | Fixed, dynamic and differencing (Hyper-V checkpoints, new ones with `s0 diff`); the whole parent chain is followed |
 | VMDK (VMware) | `.vmdk` | ✅ | ✅ | ✅ | ✅ | Monolithic sparse and flat, descriptor + extents, snapshots (new ones with `s0 diff`); stream-optimized ones open read-only |
@@ -82,7 +84,7 @@ converted from.
 | Apple partition map | ✅ | ✅ | ❌ | Mac disks and Mac-formatted Zip, Jaz and SyQuest cartridges (HFS/HFS+) |
 | El Torito (bootable CD) | ✅ | ✅ | — | Save an ISO's boot image |
 
-New images come in every standard floppy format (160 KB to 2.88 MB, including DMF and
+New images come in every standard floppy format (160 KB to 2.88 MB, including DMF, 820 KB and
 1.68/1.72 MB), custom floppy layouts, any hard disk size, and removable media at their exact
 size, laid out the way their makers formatted them: Iomega Zip 100/250 and Jaz 1/2 GB, LS-120
 SuperDisk, and 3.5" magneto-optical 128 MB to 1.3 GB.
@@ -117,6 +119,11 @@ running system is never written, and fixed disks need an extra confirmation.
 - File lists as text, CSV or HTML.
 - Self-extracting images (`s0 sfx`).
 - Build ISO images from a folder, optionally bootable.
+- Image lists (`s0 list`): a `.wil` that names images where they are (or copies them to
+  numbered names), or a `.wlz` that holds them compressed, optionally with a password.
+- Batches (`s0 batch`): turn a set of images (or the images of a list) or numbered folders into
+  numbered images, a list, or files extracted to numbered folders, in one run. Batch files
+  (`.bwz`) can be loaded, saved and run; `--dry-run` shows the plan without writing anything.
 
 The **desktop app** does all of the above, including drives through its Drives dialog. It can
 also open files with their default program and drag files out to Explorer or the desktop.
@@ -297,11 +304,20 @@ s0 ls boot.ima --format html -o list.html    # whole tree; also txt or csv
 s0 truncate boot.ima                         # cut free space off the end of a raw image
 s0 iso-replace cd.iso /DOCS/README.TXT new.txt
 s0 sfx boot.ima -o boot.exe                  # self-extracting image; run boot.exe --help
+s0 list SET.WLZ disk1.ima disk2.ima disk3.ima --comment "Setup\nDisks 1-3"   # members SET1.IMA … SET3.IMA (+ SET.WIL)
+s0 list set.wlz a.ima b.ima --images ABC.IMA --encrypt -   # members ABC.IMA, ABC2.IMA; password from stdin
+s0 list set.wil disk1.ima disk2.ima          # a list naming the images where they are
+s0 list set.wil other.wlz --images SET1.IMA  # copy the images of a list to SET1.IMA, SET2.IMA, … and list those
+s0 ls set.wil --member 2 -r                  # an image of a list, by number or name (also for .wlz)
+s0 batch --images set.wlz --extract-to .\out\DISK1   # disk n's files to DISK1, DISK2, … (--no-increment: one folder)
+s0 batch --inject .\src\disk1 --increment-folders --max 3 --format 1440 --to-images INJ1.IMA --list INJ1.wil
+s0 batch --images a.ima b.ima --to-images SET1.IMA --list set.wlz --save set.bwz --no-run   # only save the batch file
+s0 batch set.bwz --dry-run                   # run a saved batch file; --dry-run shows the plan, --force replaces outputs
 s0 iso .\cdroot cd.iso -l MYCD -b boot.ima   # bootable ISO (--efi, --no-emulation)
 s0 boot-image cd.iso -o boot.ima
 ```
 
-Add `--json` to any command for machine-readable output. For WLZ files, `--member` picks the image;
+Add `--json` to any command for machine-readable output. For WIL and WLZ lists, `--member` picks the image;
 for APFS containers, `--volume` picks the volume, and on discs with both UDF and ISO 9660,
 `--volume udf` or `--volume iso9660` picks the file system.
 `--lang de` (or any of the languages above) translates messages and `--help`; JSON output stays as is.

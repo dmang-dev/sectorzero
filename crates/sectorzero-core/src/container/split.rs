@@ -20,6 +20,7 @@ pub(crate) fn is_split_set(path: &Path) -> bool {
 }
 
 struct Part {
+    path: PathBuf,
     file: File,
     start: u64,
     len: u64,
@@ -41,7 +42,12 @@ impl SplitDisk {
             }
             let file = File::options().read(true).write(writable).open(&p)?;
             let len = file.metadata()?.len();
-            parts.push(Part { file, start, len });
+            parts.push(Part {
+                path: p,
+                file,
+                start,
+                len,
+            });
             start += len;
         }
         if parts.is_empty() {
@@ -114,6 +120,10 @@ impl Disk for SplitDisk {
             &format!("{} pieces", self.parts.len()),
             self.size,
         )
+    }
+
+    fn backing_files(&self) -> Vec<PathBuf> {
+        self.parts.iter().map(|p| p.path.clone()).collect()
     }
 }
 

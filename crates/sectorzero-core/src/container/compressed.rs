@@ -82,6 +82,20 @@ impl Codec {
     }
 }
 
+/// Whether [`CompressedDisk::create`] makes a `kind` image compressed with `codec`; the
+/// same error it gives when it does not. Nothing is written.
+pub(crate) fn check_create(codec: Codec, kind: ContainerKind) -> Result<()> {
+    if codec == Codec::Tar {
+        return Err(Error::Unsupported(
+            "creating OVA or tar archives (convert to a .vmdk instead)".into(),
+        ));
+    }
+    match super::create_refusal(kind) {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
 pub(crate) struct CompressedDisk {
     /// Declared first so it closes its file before the folder below is removed.
     inner: Box<dyn Disk>,
@@ -99,7 +113,7 @@ pub(crate) struct CompressedDisk {
     _dir: tempfile::TempDir,
 }
 
-pub(super) fn scratch_dir() -> io::Result<tempfile::TempDir> {
+pub(crate) fn scratch_dir() -> io::Result<tempfile::TempDir> {
     let base = std::env::var_os("SECTORZERO_TMPDIR")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
@@ -443,11 +457,7 @@ impl CompressedDisk {
         size: u64,
         dynamic: bool,
     ) -> Result<Self> {
-        if codec == Codec::Tar {
-            return Err(Error::Unsupported(
-                "creating OVA or tar archives (convert to a .vmdk instead)".into(),
-            ));
-        }
+        check_create(codec, kind)?;
         let dir = scratch_dir()?;
         let mut name = stem_name(path);
         if codec.is_archive() && Path::new(&name).extension().is_none() {

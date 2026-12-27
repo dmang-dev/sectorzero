@@ -413,6 +413,10 @@ impl Disk for VdiDisk {
         info
     }
 
+    fn backing_files(&self) -> Vec<PathBuf> {
+        super::parent_files(self.parent_path.as_deref(), self.parent.as_deref())
+    }
+
     fn is_allocated(&mut self, offset: u64, len: u64) -> io::Result<bool> {
         let first = offset / self.block_size;
         let last = (offset + len.max(1) - 1) / self.block_size;

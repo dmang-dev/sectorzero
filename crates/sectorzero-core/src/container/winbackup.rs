@@ -120,6 +120,8 @@ pub(crate) fn looks_like_backup(dir: &Path) -> bool {
 
 pub(crate) struct WinBackupDisk {
     inner: Box<dyn Disk>,
+    /// The disk image picked inside the backup folder.
+    path: PathBuf,
     members: Vec<String>,
     member: String,
 }
@@ -153,6 +155,7 @@ impl WinBackupDisk {
         let inner = super::open(&disks[pick].path, false, None)?;
         Ok(WinBackupDisk {
             inner,
+            path: disks[pick].path.clone(),
             member: disks[pick].label.clone(),
             members: disks.into_iter().map(|d| d.label).collect(),
         })
@@ -188,6 +191,10 @@ impl Disk for WinBackupDisk {
         info.members = self.members.clone();
         info.member = Some(self.member.clone());
         info
+    }
+
+    fn backing_files(&self) -> Vec<PathBuf> {
+        super::with_backing(&self.path, self.inner.as_ref())
     }
 
     fn is_allocated(&mut self, offset: u64, len: u64) -> io::Result<bool> {

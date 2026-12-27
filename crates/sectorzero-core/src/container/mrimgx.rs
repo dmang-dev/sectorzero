@@ -586,7 +586,8 @@ fn table_starts(track0: &[u8], sector: u64) -> Vec<u64> {
 }
 
 impl MrimgxDisk {
-    pub(crate) fn open(path: &Path, member: Option<&str>) -> Result<Self> {
+    /// `password`, when given, is tried before the one registered for `path`.
+    pub(crate) fn open(path: &Path, member: Option<&str>, password: Option<&str>) -> Result<Self> {
         let target = ImageFile::open(path)?;
         if target.split() {
             return Err(bad(
@@ -627,13 +628,16 @@ impl MrimgxDisk {
             for (i, b) in image_id.iter_mut().enumerate() {
                 *b = u8::from_str_radix(&id[i * 2..i * 2 + 2], 16).unwrap();
             }
-            let password = open_password_for(path).ok_or_else(|| {
-                Error::PasswordNeeded(
-                    path.file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
-                )
-            })?;
+            let password = password
+                .map(str::to_string)
+                .or_else(|| open_password_for(path))
+                .ok_or_else(|| {
+                    Error::PasswordNeeded(
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                    )
+                })?;
             let iterations = num(&target.json, &["_encryption", "key_iterations"]) as u32;
             let key = pbkdf2(password.as_bytes(), &sha256(&image_id), iterations);
             let want = text(&target.json, &["_encryption", "hmac"]).to_ascii_lowercase();
@@ -1048,6 +1052,13 @@ impl Disk for MrimgxDisk {
         info.encrypted = self.crypto.is_some();
         info.compression = self.compressed.then(|| "zstd".to_string());
         info
+    }
+
+    fn backing_files(&self) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = self.files.values().cloned().collect();
+        files.sort();
+        files.dedup();
+        files
     }
 
     fn is_allocated(&mut self, offset: u64, len: u64) -> io::Result<bool> {

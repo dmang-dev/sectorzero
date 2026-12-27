@@ -280,3 +280,33 @@ html:not(.ready) body { visibility: hidden; }
   padding: 0 2px;
 }
 .status .lang:hover, .status .lang:focus { border-color: var(--border); color: var(--text); }
+
+/* Toolbar pickers: only the first one shown is pushed to the right */
+.toolbar .part:not([hidden]) ~ .part { margin-left: 0; }
+
+/* Batch dialog */
+#batchDlg { width: min(620px, 94vw); max-width: min(620px, 94vw); }
+dialog legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-weight: 600; }
+dialog fieldset.choice legend { width: 100%; }
+dialog fieldset.targets { border: none; padding: 0; margin: 4px 0 0; }
+dialog .indent { margin: 0 0 6px 24px; }
+dialog textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 8px;
+  resize: vertical;
+  user-select: text;
+}
+dialog textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+dialog textarea:disabled { opacity: 0.5; }
+#batchImages { margin-top: 0; min-height: 96px; }
+#batchImages option { padding: 2px 4px; }
+#batchDlg p.row { margin: 6px 0 6px; }
+#batchFile { word-break: break-all; }
+#batchLog dd { word-break: break-all; }

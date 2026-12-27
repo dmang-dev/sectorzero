@@ -103,6 +103,8 @@ pub(crate) fn looks_like_udif(tail: &[u8]) -> bool {
 struct Segments {
     /// (file, data fork offset in it, stream offset where it starts, length).
     parts: Vec<(File, u64, u64, u64)>,
+    /// The segment files after the first.
+    others: Vec<PathBuf>,
 }
 
 impl Segments {
@@ -115,8 +117,10 @@ impl Segments {
             ));
         }
         let mut at = koly.data_size;
+        let mut others = Vec::new();
         for n in 2..=count {
             let p = segment_path(path, n);
+            others.push(p.clone());
             let mut f = File::open(&p)
                 .map_err(|e| io::Error::new(e.kind(), format!("segment {}: {e}", p.display())))?;
             let k = Koly::read(&mut f)?;
@@ -130,7 +134,7 @@ impl Segments {
             parts.push((f, k.data_offset, at, k.data_size));
             at += k.data_size;
         }
-        Ok(Segments { parts })
+        Ok(Segments { parts, others })
     }
 
     fn len(&self) -> u64 {
@@ -554,6 +558,10 @@ impl Disk for DmgDisk {
         ContainerInfo::simple(ContainerKind::Dmg, self.variant, self.size)
     }
 
+    fn backing_files(&self) -> Vec<PathBuf> {
+        self.data.others.clone()
+    }
+
     fn is_allocated(&mut self, offset: u64, len: u64) -> io::Result<bool> {
         let (first, last) = (offset / SECTOR, (offset + len).div_ceil(SECTOR));
         let i = self.runs.partition_point(|r| r.end() <= first);
@@ -776,6 +784,16 @@ impl Disk for SparseBundleDisk {
 
     fn info(&self) -> ContainerInfo {
         ContainerInfo::simple(ContainerKind::SparseBundle, "UDSB", self.size)
+    }
+
+    fn backing_files(&self) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&self.bands)
+            .map(|dir| dir.filter_map(|e| e.ok().map(|e| e.path())).collect())
+            .unwrap_or_default();
+        if let Some(bundle) = self.bands.parent() {
+            files.push(bundle.join("Info.plist"));
+        }
+        files
     }
 
     fn is_allocated(&mut self, offset: u64, len: u64) -> io::Result<bool> {

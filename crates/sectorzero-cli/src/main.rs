@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use sectorzero_core::{
-    BootPlatform, BootSectorEdit, Checksums, ContainerKind, CreateOptions, DriveWipeOptions,
-    DriveWriteOptions, Entry, EntryEdit, FLOPPY_FORMATS, FloppyFormat, ForkMode, FsKind, Geometry,
-    Image, IsoBuildOptions, Layout, ListingFormat, MEDIA_FORMATS, MediaFormat, MediaLayout,
-    NewImage, OpenOptions, PartitionScheme, Stats, Volume, VolumeInfo, WipePattern, build_iso,
-    checksum_file, checksum_virtual_disk, convert_with_progress, create_differencing, drive_info,
-    list_drives, probe, render_listing, truncate_image, wipe_drive, write_image_to_drive,
+    BatchFile, BatchProgress, BatchReport, BatchStep, BootPlatform, BootSectorEdit, Checksums,
+    ContainerKind, CreateOptions, DriveWipeOptions, DriveWriteOptions, Entry, EntryEdit,
+    FLOPPY_FORMATS, FloppyFormat, ForkMode, FsKind, Geometry, Image, IsoBuildOptions, Layout,
+    ListOptions, ListReport, ListSource, ListingFormat, MEDIA_FORMATS, MediaFormat, MediaLayout,
+    NewImage, OpenOptions, PartitionScheme, RunOptions, Stats, Volume, VolumeInfo, WipePattern,
+    build_iso, checksum_file, checksum_virtual_disk, convert_with_progress, create_differencing,
+    create_list, drive_info, expand_sources, list_drives, probe, probe_member, render_listing,
+    run_batch, truncate_image, winimage_format_number, wipe_drive, write_image_to_drive,
 };
 use sectorzero_i18n::{t, tr};
 
@@ -40,12 +42,12 @@ struct Cli {
 
 #[derive(clap::Args)]
 struct Img {
-    /// Image file: .ima .img .imz .vhd .vhdx .vmdk .vdi .qcow2 .iso .cue .nrg .cif .mrimgx .dmg .E01 .img.gz .zip …, or a block device
+    /// Image file: .ima .img .imz .wlz .wil .vhd .vhdx .vmdk .vdi .qcow2 .iso .cue .nrg .cif .mrimgx .dmg .E01 .img.gz .zip …, or a block device
     image: PathBuf,
     /// Partition number (MBR 1-4 primary, 5+ logical; GPT entry). Default: the first FAT partition.
     #[arg(short, long)]
     partition: Option<usize>,
-    /// Image inside a WLZ list (number or member name). Default: the first.
+    /// Image inside a WLZ or WIL list or another archive (number or name). Default: the first.
     #[arg(long)]
     member: Option<String>,
     /// Volume of an APFS container (number or name), or udf / iso9660 on a disc that has both.
@@ -512,7 +514,7 @@ enum Cmd {
         /// Fixed-size VHD/VHDX/VMDK/VDI (default: dynamic).
         #[arg(long)]
         fixed: bool,
-        /// Image inside a WLZ list.
+        /// Image inside a WLZ or WIL list.
         #[arg(long)]
         member: Option<String>,
         /// Save an IMZ destination encrypted with this password (--password is the
@@ -644,7 +646,7 @@ enum Cmd {
         image: PathBuf,
         /// Drive path from `s0 drives`, e.g. \\.\PhysicalDrive2, \\.\A: or /dev/sdb.
         drive: String,
-        /// Image inside a WLZ list.
+        /// Image inside a WLZ or WIL list.
         #[arg(long)]
         member: Option<String>,
         /// Skip reading the drive back.
@@ -693,6 +695,249 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
+    /// Make an image list: a .wil that names images, or a .wlz that holds them compressed. A
+    /// source that is itself a list, or an archive holding several images, adds all its images.
+    List {
+        /// The list to write: .wil or .wlz.
+        dest: PathBuf,
+        /// Image files, or lists (.wil, .wlz) whose images are all added.
+        #[arg(required = true)]
+        sources: Vec<PathBuf>,
+        /// First image name (SET1.IMA, then SET2.IMA …; ABC.IMA, then ABC2.IMA …). In a .wlz
+        /// it names the images inside (default: the list's name with 1, 2 …). For a .wil the
+        /// images are copied to these names and the copies listed; without it a .wil lists
+        /// the images where they are.
+        #[arg(long, value_name = "FIRST")]
+        images: Option<PathBuf>,
+        /// Comment of the list; "\n" starts a new line.
+        #[arg(long)]
+        comment: Option<String>,
+        /// Save the images of a .wlz encrypted with this password ("-": read it from standard
+        /// input).
+        #[arg(long, value_name = "PASSWORD")]
+        encrypt: Option<String>,
+        /// Replace the list and the image copies if they exist.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Run a batch: every disk of the source (image files, or folders turned into new floppy
+    /// images) goes to an image set (separate images with an optional .wil list, or one .wlz
+    /// list) and/or has its files extracted. Give a batch file (.bwz), or build the batch with
+    /// the options; --save writes it as a .bwz. Floppy drive batches are not supported yet.
+    Batch {
+        /// Batch file (.bwz) to run.
+        #[arg(conflicts_with = "build")]
+        config: Option<PathBuf>,
+        #[command(flatten)]
+        build: BatchArgs,
+        /// Save the images of the batch's .wlz list encrypted with this password ("-": read
+        /// it from standard input). Batch files never store it.
+        #[arg(long, value_name = "PASSWORD")]
+        encrypt: Option<String>,
+        /// Write the batch to this .bwz file.
+        #[arg(long, value_name = "OUT")]
+        save: Option<PathBuf>,
+        /// Only save the batch (with --save), do not run it.
+        #[arg(long, requires = "save", conflicts_with = "dry_run")]
+        no_run: bool,
+        /// Check the batch and show what it would write, writing no images, lists or files
+        /// (--save still saves the batch file).
+        #[arg(long)]
+        dry_run: bool,
+        /// Replace existing images, lists, extracted files and the --save file.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+/// The options that build a batch instead of reading a .bwz file.
+#[derive(clap::Args)]
+#[group(id = "build", multiple = true)]
+#[command(next_help_heading = "Batch source and targets")]
+struct BatchArgs {
+    /// Source: these image files. A list (.wil, .wlz), or an archive holding several images,
+    /// adds each of its images.
+    #[arg(long, num_args = 1.., value_name = "SRC", conflicts_with = "inject")]
+    images: Vec<PathBuf>,
+    /// Source: a new floppy image filled with this folder's files and subfolders.
+    #[arg(long, value_name = "FOLDER")]
+    inject: Option<PathBuf>,
+    /// With --inject: go on with the next numbered folders (DISK1, DISK2 …) while they exist.
+    #[arg(long, requires = "inject")]
+    increment_folders: bool,
+    /// With --increment-folders: take at most N folders. Default: no limit.
+    #[arg(long, value_name = "N", requires = "increment_folders")]
+    max: Option<u32>,
+    /// With --inject: floppy format of the images (see `s0 formats`). Default: 1440.
+    #[arg(long, value_name = "ID", requires = "inject")]
+    format: Option<String>,
+    /// Target: an image set named from this first image (SET1.IMA, then SET2.IMA …; ABC.IMA,
+    /// then ABC2.IMA …). Separate images take their container from the extension.
+    #[arg(long, value_name = "FIRST")]
+    to_images: Option<PathBuf>,
+    /// The image set's list: a .wil naming the images, or a .wlz holding them instead of
+    /// separate files.
+    #[arg(long, value_name = "FILE")]
+    list: Option<PathBuf>,
+    /// Comment of the list; "\n" starts a new line.
+    #[arg(long, requires = "list")]
+    comment: Option<String>,
+    /// Target: extract each disk's files into this folder. A number at the end of its name
+    /// counts up from disk to disk (DISK1, DISK2 …).
+    #[arg(long, value_name = "FOLDER")]
+    extract_to: Option<PathBuf>,
+    /// With --extract-to: put every disk's files in that same folder.
+    #[arg(long, requires = "extract_to")]
+    no_increment: bool,
+}
+
+impl BatchArgs {
+    /// The batch these options describe, with absolute paths (so a saved batch works from
+    /// any folder).
+    fn batch(&self) -> Result<BatchFile> {
+        let abs = |p: &Path| -> Result<String> {
+            Ok(std::path::absolute(p)
+                .with_context(|| t!("cannot open {}", p.display()))?
+                .to_string_lossy()
+                .into_owned())
+        };
+        let mut b = BatchFile {
+            target_images: false,
+            ..Default::default()
+        };
+        if !self.images.is_empty() {
+            b.source = 1;
+            for p in &self.images {
+                let path = abs(p)?;
+                let found = expand_sources(&[ListSource::file(&path)])
+                    .with_context(|| t!("cannot open {}", p.display()))?;
+                for s in found {
+                    b.images
+                        .push(BatchFile::image_entry(&path, s.member.as_deref()));
+                }
+            }
+        } else if let Some(folder) = &self.inject {
+            b.source = 2;
+            b.inject_folder = abs(folder)?;
+            b.inject_increment = self.increment_folders;
+            b.inject_max = self.max.unwrap_or(0);
+            if let Some(id) = &self.format {
+                let f = FloppyFormat::find(id).with_context(|| {
+                    t!("unknown format {}; see `s0 formats`", format!("{:?}", id))
+                })?;
+                b.inject_format = winimage_format_number(f)
+                    .with_context(|| t!("{} cannot be used in a batch file", tr(f.name)))?;
+            }
+        } else {
+            bail!(t!(
+                "give a batch file, or the source images with --images or --inject"
+            ));
+        }
+        if let Some(first) = &self.to_images {
+            b.target_images = true;
+            b.first_image = abs(first)?;
+        }
+        if let Some(list) = &self.list {
+            b.target_images = true;
+            b.wlz = has_ext(list, "wlz");
+            if !b.wlz && !has_ext(list, "wil") {
+                bail!(t!("{}: a list must be a .wil or .wlz file", list.display()));
+            }
+            b.list = abs(list)?;
+            if b.first_image.is_empty() {
+                if !b.wlz {
+                    bail!(t!(
+                        "a .wil list needs --to-images: the images are copied there and listed"
+                    ));
+                }
+                // The names create_list gives by default: <list name>1.IMA, 2, …
+                let stem = Path::new(&b.list)
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                b.first_image = Path::new(&b.list)
+                    .with_file_name(format!("{stem}1.IMA"))
+                    .to_string_lossy()
+                    .into_owned();
+            }
+        }
+        if let Some(c) = &self.comment {
+            b.target_comment = line_breaks(c).replace('\n', "\r\n");
+        }
+        if let Some(folder) = &self.extract_to {
+            b.target_extract = true;
+            b.extract_folder = abs(folder)?;
+            b.extract_increment = !self.no_increment;
+        }
+        if !b.target_images && !b.target_extract {
+            bail!(t!(
+                "the batch needs a target: --to-images, --list or --extract-to"
+            ));
+        }
+        Ok(b)
+    }
+}
+
+/// `path` has the extension `ext` (any case).
+fn has_ext(path: &Path, ext: &str) -> bool {
+    path.extension()
+        .is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case(ext))
+}
+
+/// A comment argument: a typed `\n` starts a new line.
+fn line_breaks(text: &str) -> String {
+    text.replace("\\n", "\n")
+}
+
+/// A path from a batch file: relative paths are taken from `base` (the batch file's folder),
+/// as the batch runner does.
+fn batch_path(base: &Path, s: &str) -> PathBuf {
+    let s = if cfg!(windows) {
+        s.to_string()
+    } else {
+        s.replace('\\', "/")
+    };
+    let p = Path::new(&s);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        base.join(p)
+    }
+}
+
+/// The folder `path` is in (`.` for a bare file name).
+fn folder_of(path: &Path) -> PathBuf {
+    match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+        _ => PathBuf::from("."),
+    }
+}
+
+/// `a` and `b` are the same folder (compared without case on Windows).
+fn same_folder(a: &Path, b: &Path) -> bool {
+    let key = |d: &Path| {
+        let full = d
+            .canonicalize()
+            .or_else(|_| std::path::absolute(d))
+            .unwrap_or_else(|_| d.to_path_buf());
+        let text = full.to_string_lossy().into_owned();
+        if cfg!(windows) {
+            text.to_lowercase()
+        } else {
+            text
+        }
+    };
+    key(a) == key(b)
+}
+
+/// A core error, with the --force hint when an output already exists.
+fn exists_hint(e: sectorzero_core::Error) -> anyhow::Error {
+    match e {
+        sectorzero_core::Error::Exists(p) => {
+            anyhow::anyhow!(t!("{} exists (use --force to replace it)", p))
+        }
+        e => e.into(),
+    }
 }
 
 fn main() {
@@ -1194,7 +1439,13 @@ fn run(cli: Cli) -> Result<()> {
             );
         }
         Cmd::Info(img) => {
-            let (container, layout) = probe(&img.image)?;
+            // The container as opened with --member; like the whole image, the chosen image
+            // needs no readable volume (its layout may be unknown).
+            let (container, layout) = match &img.member {
+                None => probe(&img.image)?,
+                Some(m) => probe_member(&img.image, Some(m))
+                    .with_context(|| t!("cannot open {}", img.image.display()))?,
+            };
             let vol = open(&img, false);
             if json {
                 return match vol {
@@ -1215,17 +1466,23 @@ fn run(cli: Cli) -> Result<()> {
                 ),
             );
             if let Some(m) = &container.member {
+                let n = container.members.len();
                 row(
                     &t!("member"),
-                    t!(
-                        "{} ({} image(s) in the archive)",
-                        m,
-                        container.members.len()
-                    ),
+                    if container.kind == ContainerKind::Wil {
+                        t!("{} ({} image(s) in the list)", m, n)
+                    } else {
+                        t!("{} ({} image(s) in the archive)", m, n)
+                    },
                 );
             }
             if let Some(c) = &container.comment {
-                row(&t!("comment"), c);
+                // Comment lines after the first line up under it.
+                let indent = format!("\n{}", " ".repeat(label_width()));
+                row(
+                    &t!("comment"),
+                    c.replace("\r\n", "\n").replace('\n', &indent),
+                );
             }
             if container.encrypted {
                 row(&t!("encryption"), t!("password (AES-128)"));
@@ -1914,8 +2171,200 @@ fn run(cli: Cli) -> Result<()> {
                 )
             );
         }
+        Cmd::List {
+            dest,
+            sources,
+            images,
+            comment,
+            encrypt,
+            force,
+        } => {
+            let password = password_arg(encrypt)?;
+            if password.is_some() && !has_ext(&dest, "wlz") {
+                bail!(t!("--encrypt only applies to .wlz lists"));
+            }
+            let sources: Vec<ListSource> = sources.iter().map(ListSource::file).collect();
+            let opts = ListOptions {
+                comment: comment.as_deref().map(line_breaks).unwrap_or_default(),
+                images,
+                overwrite: force,
+                password,
+            };
+            let r = create_list(&dest, &sources, &opts)
+                .map_err(exists_hint)
+                .with_context(|| t!("cannot write {}", dest.display()))?;
+            if json {
+                return print_json(&r);
+            }
+            print_list_report(&r, true);
+        }
+        Cmd::Batch {
+            config,
+            build,
+            encrypt,
+            save,
+            no_run,
+            dry_run,
+            force,
+        } => {
+            let (batch, base) = match &config {
+                Some(c) => {
+                    let bytes =
+                        std::fs::read(c).with_context(|| t!("cannot read {}", c.display()))?;
+                    let batch = BatchFile::parse(&bytes)
+                        .with_context(|| t!("cannot read {}", c.display()))?;
+                    (batch, folder_of(c))
+                }
+                None => (build.batch()?, PathBuf::from(".")),
+            };
+            let list_password = password_arg(encrypt)?;
+            if list_password.is_some() {
+                let list = batch_path(&base, &batch.list);
+                if !batch.target_images || !batch.wlz || !has_ext(&list, "wlz") {
+                    bail!(t!(
+                        "--encrypt only applies to a batch that writes a .wlz list"
+                    ));
+                }
+            }
+            if let Some(out) = &save {
+                // Relative entries are taken from the batch file's folder: saved into
+                // another folder, they are made absolute so they still name the same files.
+                let bytes = if same_folder(&base, &folder_of(out)) {
+                    batch.to_bytes()
+                } else {
+                    batch.with_absolute_paths(&base).to_bytes()
+                };
+                write_new(out, &bytes, force)?;
+                if !json {
+                    println!("{}", t!("saved {}", out.display()));
+                }
+            }
+            if no_run {
+                if json {
+                    return print_json(&serde_json::json!({ "saved": save }));
+                }
+                return Ok(());
+            }
+            let on = {
+                use std::io::IsTerminal;
+                !json && std::io::stderr().is_terminal()
+            };
+            let r = run_batch(
+                &batch,
+                &base,
+                &RunOptions {
+                    overwrite: force,
+                    dry_run,
+                    list_password,
+                },
+                &mut |p| {
+                    if on {
+                        show_batch_step(&p);
+                    }
+                },
+            )
+            .map_err(exists_hint)
+            .context(t!("the batch stopped"))?;
+            if json {
+                let mut v = serde_json::to_value(&r)?;
+                if let Some(s) = &save {
+                    v["saved"] = serde_json::json!(s);
+                }
+                return print_json(&v);
+            }
+            print_batch_report(&r);
+        }
     }
     Ok(())
+}
+
+/// What `s0 list` (or a batch) wrote: the list, and with `members`, its entries.
+fn print_list_report(r: &ListReport, members: bool) {
+    println!(
+        "{}",
+        t!(
+            "wrote {} ({}, {} image(s))",
+            r.dest.display(),
+            tr(r.kind.name()),
+            r.members.len()
+        )
+    );
+    if members {
+        for m in &r.members {
+            println!("  {m}");
+        }
+    }
+    if r.encrypted {
+        println!("{}", t!("the images in it are encrypted with the password"));
+    }
+}
+
+/// One step of a running batch, on stderr.
+fn show_batch_step(p: &BatchProgress) {
+    let path = p.path.display();
+    let what = match p.step {
+        BatchStep::Check => t!("checking {}", path),
+        BatchStep::Build => t!("building an image from {}", path),
+        BatchStep::Image => t!("writing {}", path),
+        BatchStep::List => t!("writing the list {}", path),
+        BatchStep::Extract => t!("extracting the files to {}", path),
+    };
+    eprintln!("[{}/{}] {what}", p.disk, p.disks);
+}
+
+/// Where each disk of a batch went (or would go, on a dry run).
+fn print_batch_report(r: &BatchReport) {
+    let list = r
+        .list
+        .as_ref()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    for (i, d) in r.disks.iter().enumerate() {
+        println!("{}", t!("disk {}: {}", i + 1, d.source));
+        if let Some(p) = &d.image {
+            println!(
+                "  {}",
+                if r.dry_run {
+                    t!("would write {}", p.display())
+                } else {
+                    t!("wrote {}", p.display())
+                }
+            );
+        }
+        if let Some(m) = &d.member {
+            println!(
+                "  {}",
+                if r.dry_run {
+                    t!("would add {} to {}", m, list)
+                } else {
+                    t!("added {} to {}", m, list)
+                }
+            );
+        }
+        if let Some(f) = &d.extract_folder {
+            match &d.extracted {
+                Some(s) => println!(
+                    "  {}",
+                    t!(
+                        "extracted {} file(s), {} folder(s), {} bytes to {}",
+                        s.files,
+                        s.dirs,
+                        s.bytes,
+                        f.display()
+                    )
+                ),
+                None => println!("  {}", t!("would extract its files to {}", f.display())),
+            }
+        }
+    }
+    match (&r.list_report, &r.list) {
+        (Some(l), _) => print_list_report(l, false),
+        (None, Some(p)) => println!("{}", t!("would write the list {}", p.display())),
+        _ => {}
+    }
+    if r.dry_run {
+        println!("{}", t!("dry run: nothing was written"));
+    }
 }
 
 fn print_layout(layout: &Layout) {

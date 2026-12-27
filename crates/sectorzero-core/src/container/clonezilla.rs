@@ -432,6 +432,16 @@ impl Disk for ClonezillaDisk {
         info
     }
 
+    fn backing_files(&self) -> Vec<PathBuf> {
+        self.parts
+            .iter()
+            .flat_map(|p| match &p.image {
+                Image::Partclone(_, s) | Image::Raw(s) => s.files().to_vec(),
+                Image::Unsupported(_) | Image::Empty => Vec::new(),
+            })
+            .collect()
+    }
+
     fn is_allocated(&mut self, offset: u64, len: u64) -> io::Result<bool> {
         let end = offset.saturating_add(len).min(self.size);
         let mut pos = offset;

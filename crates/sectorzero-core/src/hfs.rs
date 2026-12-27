@@ -10,7 +10,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -21,7 +21,8 @@ use unicode_normalization::UnicodeNormalization;
 use crate::error::{Error, Result, display};
 use crate::util::{be32, be64, put_be16, put_be32, put_be64};
 use crate::volume::{
-    Attributes, Entry, ForkMode, MacInfo, Stats, host_safe_name, join, split_parent,
+    Attributes, Entry, ForkMode, MacInfo, Stats, create_host_file, host_safe_name, join,
+    make_host_dir, split_parent,
 };
 use crate::window::Window;
 
@@ -983,7 +984,7 @@ impl HfsFs {
         overwrite: bool,
         forks: ForkMode,
     ) -> Result<Stats> {
-        fs::create_dir_all(dest)?;
+        make_host_dir(dest)?;
         let mut stats = Stats::default();
         let c = self
             .lookup(src)?
@@ -1023,7 +1024,7 @@ impl HfsFs {
         match &c.rec {
             CatRec::Folder { id, .. } => {
                 let target = dest.join(&name);
-                fs::create_dir_all(&target)?;
+                make_host_dir(&target)?;
                 stats.dirs += 1;
                 self.extract_dir(*id, &target, overwrite, forks, stats)
             }
@@ -1033,7 +1034,7 @@ impl HfsFs {
                     if !overwrite && p.exists() {
                         return Err(Error::Exists(p.display().to_string()));
                     }
-                    Ok(File::create(p)?)
+                    create_host_file(p)
                 };
                 let stamp = |out: &File| {
                     if let Some(t) = mac_unix(f.modified, self.plus()) {

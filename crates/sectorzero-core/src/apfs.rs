@@ -11,7 +11,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::rc::Rc;
@@ -24,7 +24,8 @@ use unicode_normalization::UnicodeNormalization;
 use crate::error::{Error, Result, display};
 use crate::util::{be32, le16, le32, le64, put_be16, put_be32};
 use crate::volume::{
-    Attributes, Entry, ForkMode, MacInfo, Stats, host_safe_name, join, split_parent,
+    Attributes, Entry, ForkMode, MacInfo, Stats, create_host_file, host_safe_name, join,
+    make_host_dir, split_parent,
 };
 use crate::window::Window;
 
@@ -1037,7 +1038,7 @@ impl ApfsFs {
         overwrite: bool,
         forks: ForkMode,
     ) -> Result<Stats> {
-        fs::create_dir_all(dest)?;
+        make_host_dir(dest)?;
         let mut stats = Stats::default();
         let c = self
             .lookup(src)?
@@ -1079,14 +1080,14 @@ impl ApfsFs {
             if !overwrite && p.symlink_metadata().is_ok() {
                 return Err(Error::Exists(p.display().to_string()));
             }
-            Ok(File::create(p)?)
+            create_host_file(p)
         };
         let stamp = |f: &File| {
             let _ = f.set_modified(UNIX_EPOCH + Duration::from_nanos(o.ino.modified));
         };
         match o.ino.kind() {
             S_IFDIR => {
-                fs::create_dir_all(&target)?;
+                make_host_dir(&target)?;
                 stats.dirs += 1;
                 self.extract_dir(c.id, &target, overwrite, forks, stats)
             }

@@ -25,7 +25,9 @@ use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeZone, Timelike};
 use crate::error::{Error, Result, display};
 use crate::fatraw::EntryEdit;
 use crate::util::{le16, le32, le64, put_le16, put_le32, put_le64};
-use crate::volume::{Attributes, Entry, Stats, host_safe_name, join, split_parent};
+use crate::volume::{
+    Attributes, Entry, Stats, create_host_file, host_target, join, make_host_dir, split_parent,
+};
 use crate::window::Window;
 
 const ENTRY: usize = 32;
@@ -1796,7 +1798,7 @@ impl ExFatFs {
 
     pub(crate) fn extract(&self, src: &str, dest: &Path, overwrite: bool) -> Result<Stats> {
         let mut i = self.inner.borrow_mut();
-        fs::create_dir_all(dest)?;
+        make_host_dir(dest)?;
         let mut stats = Stats::default();
         if src.is_empty() {
             extract_dir(&mut i, "", dest, overwrite, &mut stats)?;
@@ -1905,17 +1907,17 @@ fn extract_one(
     overwrite: bool,
     stats: &mut Stats,
 ) -> Result<()> {
-    let target = dest.join(host_safe_name(&it.name));
+    let target = host_target(dest, &it.name);
     let path = join(parent, &it.name);
     if it.is_dir() {
-        fs::create_dir_all(&target)?;
+        make_host_dir(&target)?;
         stats.dirs += 1;
         return extract_dir(i, &path, &target, overwrite, stats);
     }
     if !overwrite && target.exists() {
         return Err(Error::Exists(target.display().to_string()));
     }
-    let mut out = File::create(&target)?;
+    let mut out = create_host_file(&target)?;
     stats.bytes += i.read_data(it, &mut out)?;
     stats.files += 1;
     if let Some(t) = it.modified.system_time() {

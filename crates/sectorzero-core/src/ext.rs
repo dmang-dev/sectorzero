@@ -32,7 +32,9 @@ use serde::Serialize;
 use crate::error::{Error, Result, display};
 use crate::fatraw::EntryEdit;
 use crate::util::*;
-use crate::volume::{Attributes, Entry, Stats, host_safe_name, join, split_parent};
+use crate::volume::{
+    Attributes, Entry, Stats, create_host_file, host_target, join, make_host_dir, split_parent,
+};
 use crate::window::Window;
 
 const MAGIC: u16 = 0xEF53;
@@ -2982,7 +2984,7 @@ impl ExtFs {
 
     pub(crate) fn extract(&self, src: &str, dest: &Path, overwrite: bool) -> Result<Stats> {
         let mut i = self.inner.borrow_mut();
-        fs::create_dir_all(dest)?;
+        make_host_dir(dest)?;
         let mut stats = Stats::default();
         let (num, e) = i
             .lookup(src)?
@@ -3115,10 +3117,10 @@ fn extract_one(
     stats: &mut Stats,
 ) -> Result<()> {
     let ino = i.read_inode(e.ino)?;
-    let target = dest.join(host_safe_name(&e.name()));
+    let target = host_target(dest, &e.name());
     match ino.kind() {
         S_IFDIR => {
-            fs::create_dir_all(&target)?;
+            make_host_dir(&target)?;
             stats.dirs += 1;
             extract_dir(i, e.ino, &target, overwrite, stats)
         }
@@ -3126,7 +3128,7 @@ fn extract_one(
             if !overwrite && target.exists() {
                 return Err(Error::Exists(target.display().to_string()));
             }
-            let mut out = File::create(&target)?;
+            let mut out = create_host_file(&target)?;
             stats.bytes += i.read_data(&ino, &mut out)?;
             stats.files += 1;
             let secs = ino.mtime();

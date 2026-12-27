@@ -199,6 +199,8 @@ fn logical() -> Error {
 
 pub(crate) struct EwfDisk {
     files: Vec<File>,
+    /// The segment files after the first.
+    segments: Vec<PathBuf>,
     chunks: Vec<Chunk>,
     chunk_size: u64,
     sector_size: u32,
@@ -231,6 +233,7 @@ impl EwfDisk {
         }
 
         let mut files = Vec::new();
+        let mut segments = Vec::new();
         let mut chunks: Vec<Chunk> = Vec::new();
         let mut media: Option<Media> = None;
         let mut file = first;
@@ -324,6 +327,7 @@ impl EwfDisk {
                 return Err(damaged());
             }
             let next_path = segment_path(path, n).ok_or_else(damaged)?;
+            segments.push(next_path.clone());
             let name = next_path.display().to_string();
             file = File::open(&next_path)
                 .map_err(|e| Error::Invalid(format!("segment {name}: {e}")))?;
@@ -345,6 +349,7 @@ impl EwfDisk {
         chunks.truncate(needed);
         Ok(EwfDisk {
             files,
+            segments,
             chunks,
             chunk_size: media.chunk_size,
             sector_size: media.sector_size,
@@ -446,6 +451,10 @@ impl Disk for EwfDisk {
             if self.smart { "SMART" } else { "EnCase" },
             self.size,
         )
+    }
+
+    fn backing_files(&self) -> Vec<PathBuf> {
+        self.segments.clone()
     }
 }
 

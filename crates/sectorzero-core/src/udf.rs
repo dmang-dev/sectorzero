@@ -10,7 +10,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 use std::rc::Rc;
@@ -21,7 +20,9 @@ use serde::Serialize;
 
 use crate::error::{Error, Result, display};
 use crate::util::{le16, le32, le64};
-use crate::volume::{Attributes, Entry, Stats, host_safe_name, join, split_parent};
+use crate::volume::{
+    Attributes, Entry, Stats, create_host_file, host_target, join, make_host_dir, split_parent,
+};
 use crate::window::Window;
 
 // Descriptor tag identifiers (ECMA-167 3/7.2.1 and 4/7.2.1).
@@ -1180,7 +1181,7 @@ impl UdfFs {
     }
 
     pub(crate) fn extract(&self, src: &str, dest: &Path, overwrite: bool) -> Result<Stats> {
-        fs::create_dir_all(dest)?;
+        make_host_dir(dest)?;
         let mut stats = Stats::default();
         let (c, n) = self
             .lookup(src)?
@@ -1202,11 +1203,11 @@ impl UdfFs {
         overwrite: bool,
         stats: &mut Stats,
     ) -> Result<()> {
-        let target = dest.join(host_safe_name(&c.name));
+        let target = host_target(dest, &c.name);
         let n = self.node(c.part, c.lbn)?;
         match n.kind {
             FT_DIR => {
-                fs::create_dir_all(&target)?;
+                make_host_dir(&target)?;
                 stats.dirs += 1;
                 for k in self.children(&n)? {
                     self.extract_one(&k, &target, overwrite, stats)?;
@@ -1234,7 +1235,7 @@ impl UdfFs {
                 if !overwrite && target.symlink_metadata().is_ok() {
                     return Err(Error::Exists(target.display().to_string()));
                 }
-                let mut out = File::create(&target)?;
+                let mut out = create_host_file(&target)?;
                 stats.bytes += self.copy_node(&n, &mut out)?;
                 stats.files += 1;
                 if let Some(t) = n.modified {

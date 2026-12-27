@@ -6,9 +6,10 @@
 
 pub(crate) mod cd;
 mod clonezilla;
-mod compressed;
+pub(crate) mod compressed;
 mod dmg;
 mod ewf;
+mod identity;
 mod mrimgx;
 mod partclone;
 mod pc98;
@@ -20,8 +21,9 @@ mod vhd;
 mod vhdx;
 mod vmdk;
 mod wicrypt;
+pub(crate) mod wil;
 mod winbackup;
-mod zip;
+pub(crate) mod zip;
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -31,6 +33,8 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
+
+pub(crate) use identity::{FileSet, same_file_identity};
 
 /// A virtual disk inside an image file.
 pub(crate) trait Disk: Send {
@@ -59,6 +63,32 @@ pub(crate) trait Disk: Send {
     fn is_allocated(&mut self, _offset: u64, _len: u64) -> io::Result<bool> {
         Ok(true)
     }
+    /// Every file besides the one opened that reading this disk opens: a differencing
+    /// disk's parent chain, VMDK extents, a cue sheet's track files, the other parts of a
+    /// split image, the image a WIL list names (and its own files). An output that is one of
+    /// them would destroy the source while it is read.
+    fn backing_files(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+}
+
+/// `path` and the files the disk opened from it reads (see [`Disk::backing_files`]).
+pub(crate) fn with_backing(path: &Path, disk: &dyn Disk) -> Vec<std::path::PathBuf> {
+    let mut files = vec![path.to_path_buf()];
+    files.extend(disk.backing_files());
+    files
+}
+
+/// The backing files of a differencing disk: its parent and the parent's own.
+pub(crate) fn parent_files(
+    path: Option<&Path>,
+    parent: Option<&dyn Disk>,
+) -> Vec<std::path::PathBuf> {
+    let mut files: Vec<std::path::PathBuf> = path.map(Path::to_path_buf).into_iter().collect();
+    if let Some(p) = parent {
+        files.extend(p.backing_files());
+    }
+    files
 }
 
 pub(crate) type SharedDisk = Arc<Mutex<Box<dyn Disk>>>;
@@ -66,19 +96,28 @@ pub(crate) type SharedDisk = Arc<Mutex<Box<dyn Disk>>>;
 static PASSWORDS: Mutex<Vec<(std::path::PathBuf, String)>> = Mutex::new(Vec::new());
 
 fn password_key(path: &Path) -> std::path::PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| {
-        // Not created yet: canonicalize the folder and keep the name.
-        match (path.parent(), path.file_name()) {
-            (Some(dir), Some(name)) => std::fs::canonicalize(if dir.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                dir
-            })
-            .map(|d| d.join(name))
-            .unwrap_or_else(|_| path.to_path_buf()),
-            _ => path.to_path_buf(),
+    // Not created yet: canonicalize the nearest folder that exists and keep the rest, so the
+    // key stays the same once the file and its missing folders are made (a batch makes them
+    // after the password is registered).
+    let mut rest = Vec::new();
+    let mut p = path;
+    loop {
+        let existing = if p.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            p
+        };
+        if let Ok(c) = std::fs::canonicalize(existing) {
+            return rest.iter().rev().fold(c, |key, name| key.join(name));
         }
-    })
+        match (p.parent(), p.file_name()) {
+            (Some(dir), Some(name)) => {
+                rest.push(name);
+                p = dir;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
 }
 
 /// Remember the password of an encrypted IMZ/WLZ archive at `path` (or forget it with
@@ -93,7 +132,9 @@ pub fn set_password(path: &Path, password: Option<&str>) {
     }
 }
 
-pub(crate) fn password_for(path: &Path) -> Option<String> {
+/// The password registered for `path` with [`set_password`], if any (not the fallback). For
+/// saving a registration before changing it and putting it back afterwards.
+pub fn password_for(path: &Path) -> Option<String> {
     let key = password_key(path);
     let list = PASSWORDS.lock().unwrap_or_else(|e| e.into_inner());
     list.iter()
@@ -133,6 +174,9 @@ pub enum ContainerKind {
     Imz,
     /// WinImage compressed list: a ZIP holding a .wil list and several raw images.
     Wlz,
+    /// WinImage image list: a text file naming image files and holding a comment. Opening
+    /// one opens the listed image (the first, or the one `member` picks).
+    Wil,
     /// Virtual PC / Hyper-V disk: fixed, dynamic or differencing (.vhd, undo disks .vud).
     Vhd,
     Vhdx,
@@ -178,11 +222,7 @@ pub enum ContainerKind {
 
 /// A new CIF image at `path` for a disc of `size` bytes (see [`cd::CifDisk`]).
 pub(crate) fn create_cif(path: &Path, size: u64, overwrite: bool) -> Result<Box<dyn Disk>> {
-    if compressed::Codec::from_ext(path).is_some() {
-        return Err(Error::Unsupported(
-            "compressed CIF images (write the .cif, then compress it)".into(),
-        ));
-    }
+    check_create_cif(path)?;
     if !overwrite && path.exists() {
         return Err(Error::Exists(path.display().to_string()));
     }
@@ -206,6 +246,7 @@ impl ContainerKind {
         match ext.as_str() {
             "imz" => ContainerKind::Imz,
             "wlz" => ContainerKind::Wlz,
+            "wil" => ContainerKind::Wil,
             "vhd" | "vud" | "avhd" => ContainerKind::Vhd,
             "vhdx" | "avhdx" => ContainerKind::Vhdx,
             "vmdk" => ContainerKind::Vmdk,
@@ -233,6 +274,7 @@ impl ContainerKind {
             ContainerKind::Raw => "Raw image",
             ContainerKind::Imz => "WinImage compressed image (IMZ)",
             ContainerKind::Wlz => "WinImage compressed list (WLZ)",
+            ContainerKind::Wil => "WinImage image list (WIL)",
             ContainerKind::Vhd => "Virtual Hard Disk (VHD)",
             ContainerKind::Vhdx => "Virtual Hard Disk v2 (VHDX)",
             ContainerKind::Vmdk => "VMware disk (VMDK)",
@@ -270,6 +312,7 @@ impl ContainerKind {
         !matches!(
             self,
             ContainerKind::Wlz
+                | ContainerKind::Wil
                 | ContainerKind::Split
                 | ContainerKind::Cue
                 | ContainerKind::Nrg
@@ -358,6 +401,17 @@ fn no_member(member: Option<&str>) -> Result<()> {
 
 /// Detect the container by content (not extension) and open it.
 pub(crate) fn open(path: &Path, writable: bool, member: Option<&str>) -> Result<Box<dyn Disk>> {
+    open_with_password(path, writable, member, None)
+}
+
+/// [`open`], with a password for an encrypted IMZ/WLZ or Macrium image that is tried before
+/// the registered one ([`open_password_for`]). Nothing is registered.
+pub(crate) fn open_with_password(
+    path: &Path,
+    writable: bool,
+    member: Option<&str>,
+    password: Option<&str>,
+) -> Result<Box<dyn Disk>> {
     if crate::device::is_device_path(path) {
         return Ok(Box::new(crate::device::open(path, writable)?));
     }
@@ -390,17 +444,19 @@ pub(crate) fn open(path: &Path, writable: bool, member: Option<&str>) -> Result<
 
     let codec = compressed::Codec::from_magic(head);
     let macrium = len >= 512 && mrimgx::looks_like_mrimgx(&tail);
+    let list = wil::looks_like_wil(head, len);
     if member.is_some()
         && !head.starts_with(b"PK\x03\x04")
         && codec != Some(compressed::Codec::SevenZip)
         && !macrium
+        && !list
     {
         return Err(Error::Invalid(
             "--member only applies to archives (IMZ, WLZ, ZIP, 7z)".into(),
         ));
     }
     if macrium {
-        return Ok(Box::new(mrimgx::MrimgxDisk::open(path, member)?));
+        return Ok(Box::new(mrimgx::MrimgxDisk::open(path, member, password)?));
     }
     if dmg::looks_encrypted(head) {
         return Err(dmg::encrypted_error());
@@ -434,7 +490,9 @@ pub(crate) fn open(path: &Path, writable: bool, member: Option<&str>) -> Result<
         )?));
     }
     if head.starts_with(b"PK\x03\x04") {
-        return Ok(Box::new(zip::ZipDisk::open(path, writable, member)?));
+        return Ok(Box::new(zip::ZipDisk::open(
+            path, writable, member, password,
+        )?));
     }
     if partclone::looks_like_partclone(head) {
         return Ok(Box::new(partclone::PartcloneDisk::open(path)?));
@@ -472,6 +530,11 @@ pub(crate) fn open(path: &Path, writable: bool, member: Option<&str>) -> Result<
     }
     if len >= 512 && cd::nrg_chunk_offset(&tail, len).is_some() {
         return Ok(Box::new(cd::CdDisk::open_nrg(path, writable)?));
+    }
+    if list {
+        return Ok(Box::new(wil::WilDisk::open(
+            path, writable, member, password,
+        )?));
     }
     // Formats without a signature: only when the extension says so.
     match ContainerKind::from_path(path) {
@@ -521,8 +584,12 @@ pub(crate) fn create(
     dynamic: bool,
     overwrite: bool,
 ) -> Result<Box<dyn Disk>> {
-    if !overwrite && path.exists() {
-        return Err(Error::Exists(path.display().to_string()));
+    if !overwrite
+        && let Some(f) = output_files(path, kind, dynamic)
+            .iter()
+            .find(|f| f.exists())
+    {
+        return Err(Error::Exists(f.display().to_string()));
     }
     if size == 0 || !size.is_multiple_of(512) {
         return Err(Error::Invalid(
@@ -536,14 +603,12 @@ pub(crate) fn create(
             path, codec, kind, size, dynamic,
         )?));
     }
+    if let Some(e) = create_refusal(kind) {
+        return Err(e);
+    }
     Ok(match kind {
         ContainerKind::Raw => Box::new(raw::RawDisk::create(path, size)?),
         ContainerKind::Imz => Box::new(zip::ZipDisk::create(path, size)?),
-        ContainerKind::Wlz => {
-            return Err(Error::Unsupported(
-                "creating WLZ lists (create IMZ images instead)".into(),
-            ));
-        }
         ContainerKind::Vhd => Box::new(vhd::VhdDisk::create(path, size, dynamic)?),
         ContainerKind::Vhdx => Box::new(vhdx::VhdxDisk::create(path, size, dynamic)?),
         ContainerKind::Vmdk => Box::new(vmdk::VmdkDisk::create(path, size, dynamic)?),
@@ -552,49 +617,81 @@ pub(crate) fn create(
         ContainerKind::Nhd | ContainerKind::Hdi | ContainerKind::Fdi => {
             Box::new(pc98::Pc98Disk::create(path, kind, size)?)
         }
+        _ => unreachable!("create_refusal covers every other kind"),
+    })
+}
+
+/// Whether [`create_cif`] can make a CIF at `path` (not a compressed one). Nothing is written.
+pub(crate) fn check_create_cif(path: &Path) -> Result<()> {
+    if compressed::Codec::from_ext(path).is_some() {
+        return Err(Error::Unsupported(
+            "compressed CIF images (write the .cif, then compress it)".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether [`create`] can make a container of `kind` at `path`; the same error it gives
+/// when it cannot. Nothing is written.
+pub(crate) fn check_create(path: &Path, kind: ContainerKind) -> Result<()> {
+    if let Some(codec) = compressed::Codec::from_ext(path)
+        && !(codec == compressed::Codec::Zip && kind == ContainerKind::Imz)
+    {
+        return compressed::check_create(codec, kind);
+    }
+    match create_refusal(kind) {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// Why [`create`] does not make containers of `kind`, or `None` when it does.
+fn create_refusal(kind: ContainerKind) -> Option<Error> {
+    Some(match kind {
+        ContainerKind::Raw
+        | ContainerKind::Imz
+        | ContainerKind::Vhd
+        | ContainerKind::Vhdx
+        | ContainerKind::Vmdk
+        | ContainerKind::Vdi
+        | ContainerKind::Qcow2
+        | ContainerKind::Nhd
+        | ContainerKind::Hdi
+        | ContainerKind::Fdi => return None,
+        ContainerKind::Wlz | ContainerKind::Wil => Error::Unsupported(format!(
+            "creating {} files as disk images (make a list with the list command instead)",
+            kind.name()
+        )),
         ContainerKind::Split => {
-            return Err(Error::Unsupported(
-                "creating split images (create a raw image instead)".into(),
-            ));
+            Error::Unsupported("creating split images (create a raw image instead)".into())
         }
-        ContainerKind::Cif => {
-            return Err(Error::Unsupported(
-                "creating empty CIF images (convert a disc image to CIF, or build one with s0 iso)"
-                    .into(),
-            ));
-        }
+        ContainerKind::Cif => Error::Unsupported(
+            "creating empty CIF images (convert a disc image to CIF, or build one with s0 iso)"
+                .into(),
+        ),
         ContainerKind::Cue | ContainerKind::Nrg | ContainerKind::Mds => {
-            return Err(Error::Unsupported(format!(
+            Error::Unsupported(format!(
                 "creating {} files (CD images are read-only; build an ISO instead)",
                 kind.name()
-            )));
+            ))
         }
-        ContainerKind::Mrimgx => {
-            return Err(Error::Unsupported(
-                "creating Macrium Reflect images (convert to another format instead)".into(),
-            ));
-        }
+        ContainerKind::Mrimgx => Error::Unsupported(
+            "creating Macrium Reflect images (convert to another format instead)".into(),
+        ),
         ContainerKind::Dmg | ContainerKind::SparseImage | ContainerKind::SparseBundle => {
-            return Err(Error::Unsupported(
+            Error::Unsupported(
                 "creating Apple disk images (convert to another format instead)".into(),
-            ));
+            )
         }
         ContainerKind::Ewf => {
-            return Err(Error::Unsupported(
-                "creating EnCase images (convert to another format instead)".into(),
-            ));
+            Error::Unsupported("creating EnCase images (convert to another format instead)".into())
         }
-        ContainerKind::Partclone | ContainerKind::Clonezilla => {
-            return Err(Error::Unsupported(
-                "creating partclone or Clonezilla images (convert to another format instead)"
-                    .into(),
-            ));
-        }
-        ContainerKind::Drive => {
-            return Err(Error::Unsupported(
-                "creating a physical drive (write an image to a drive instead)".into(),
-            ));
-        }
+        ContainerKind::Partclone | ContainerKind::Clonezilla => Error::Unsupported(
+            "creating partclone or Clonezilla images (convert to another format instead)".into(),
+        ),
+        ContainerKind::Drive => Error::Unsupported(
+            "creating a physical drive (write an image to a drive instead)".into(),
+        ),
     })
 }
 
@@ -620,6 +717,9 @@ pub(crate) fn create_like(
         )?)),
         ContainerKind::Wlz => Err(Error::Unsupported(
             "rebuilding an image inside a WLZ list".into(),
+        )),
+        ContainerKind::Wil => Err(Error::Unsupported(
+            "rebuilding an image through a WIL list (open the listed image itself)".into(),
         )),
         ContainerKind::Split => Err(Error::Unsupported(
             "rebuilding a split image in place (convert it to a single file first)".into(),
@@ -648,7 +748,7 @@ pub fn create_differencing(path: &Path, parent: &Path, overwrite: bool) -> Resul
     if !overwrite && path.exists() {
         return Err(Error::Exists(path.display().to_string()));
     }
-    if path.exists() && parent.exists() && same_path(path, parent) {
+    if path.exists() && parent.exists() && same_file_identity(path, parent).unwrap_or(true) {
         return Err(Error::Invalid(
             "the differencing disk cannot replace its own parent".into(),
         ));
@@ -660,10 +760,6 @@ pub fn create_differencing(path: &Path, parent: &Path, overwrite: bool) -> Resul
     };
     disk.sync()?;
     Ok(disk.info())
-}
-
-fn same_path(a: &Path, b: &Path) -> bool {
-    matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
 
 /// Copy `size` bytes between disks, skipping unallocated and all-zero ranges.
@@ -698,6 +794,118 @@ pub(crate) fn copy_sparse_progress(
     }
     to.sync()?;
     Ok(stored)
+}
+
+/// A key that is the same for two paths of the same file: absolute and canonical (for a
+/// file not made yet, its nearest existing folder canonical), case-folded on Windows.
+pub(crate) fn path_key(path: &Path) -> String {
+    let key = password_key(path);
+    let key = std::path::absolute(&key).unwrap_or(key);
+    let s = key.to_string_lossy().into_owned();
+    if cfg!(windows) { s.to_lowercase() } else { s }
+}
+
+/// The files that reading `path` (with `member`) opens: the file itself and every file the
+/// opened disk reads besides ([`Disk::backing_files`]: a WIL list's image, a differencing
+/// disk's parents, a cue sheet's track file, split parts, extents). The source is opened
+/// read-only to find them; when it cannot be (a password is missing, it is damaged), the
+/// file and, for a WIL list, the image it names. An output that is one of them would
+/// destroy the source.
+pub(crate) fn files_read(path: &Path, member: Option<&str>) -> Vec<std::path::PathBuf> {
+    if crate::device::is_device_path(path) {
+        return vec![path.to_path_buf()];
+    }
+    if !opens_only_itself(path)
+        && let Ok(disk) = open(path, false, member)
+    {
+        return with_backing(path, disk.as_ref());
+    }
+    let mut files = vec![path.to_path_buf()];
+    if let Some(image) = wil::listed_image(path, member) {
+        files.push(image);
+    }
+    files
+}
+
+/// The images a source holds when it holds a choice of them: every entry of a WIL list, every
+/// image of a WLZ list, or the members of any other archive or container that has more than
+/// one (a ZIP or 7z of several images, a backup with several disks). `None` for a source that
+/// is one image. Lists and IMZ/WLZ archives are read without decrypting anything, so no
+/// password is needed.
+pub(crate) fn image_members(path: &Path) -> Result<Option<Vec<String>>> {
+    if crate::device::is_device_path(path) {
+        return Ok(None);
+    }
+    if path.is_file() {
+        if wil::is_list_file(path)? {
+            return Ok(Some(wil::read_list(path)?.images));
+        }
+        let mut file = File::open(path)?;
+        let mut head = [0u8; 4];
+        let got = read_up_to(&mut file, 0, &mut head)?;
+        drop(file);
+        if head[..got].starts_with(b"PK\x03\x04")
+            && !split::is_split_set(path)
+            && !(compressed::Codec::from_ext(path) == Some(compressed::Codec::Zip)
+                && !compressed::zip_wants_imz(path))
+        {
+            let (images, wlz) = zip::image_members(path)?;
+            return Ok(wlz.then_some(images));
+        }
+    }
+    let info = open(path, false, None)?.info();
+    Ok(
+        (matches!(info.kind, ContainerKind::Wil | ContainerKind::Wlz) || info.members.len() > 1)
+            .then_some(info.members),
+    )
+}
+
+/// The files [`files_read`] gives, as a set to test outputs against.
+pub(crate) fn sources_read<'a>(
+    sources: impl IntoIterator<Item = (&'a Path, Option<&'a str>)>,
+) -> FileSet {
+    sources
+        .into_iter()
+        .flat_map(|(p, m)| files_read(p, m))
+        .collect()
+}
+
+/// A compressed file or ZIP archive (IMZ, WLZ, .gz, .7z, …): reading it opens no other file,
+/// so it need not be opened (and unpacked) to tell.
+fn opens_only_itself(path: &Path) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    let Ok(len) = file_len(&mut file) else {
+        return false;
+    };
+    let mut head = [0u8; 512];
+    let Ok(got) = read_up_to(&mut file, 0, &mut head) else {
+        return false;
+    };
+    let mut tail = [0u8; 512];
+    if len >= 512 && read_up_to(&mut file, len - 512, &mut tail).is_err() {
+        return false;
+    }
+    let head = &head[..got];
+    let other = len >= 512 && (mrimgx::looks_like_mrimgx(&tail) || dmg::looks_like_udif(&tail));
+    !other
+        && !split::is_split_set(path)
+        && (head.starts_with(b"PK\x03\x04") || compressed::Codec::from_magic(head).is_some())
+}
+
+/// Every file creating a `kind` image at `path` writes (`dynamic` as given to [`create`]):
+/// the file itself and, for a fixed VMDK, its `-flat.vmdk` extent.
+pub(crate) fn output_files(
+    path: &Path,
+    kind: ContainerKind,
+    dynamic: bool,
+) -> Vec<std::path::PathBuf> {
+    let mut files = vec![path.to_path_buf()];
+    if compressed::Codec::from_ext(path).is_none() && kind == ContainerKind::Vmdk && !dynamic {
+        files.push(vmdk::flat_path(path));
+    }
+    files
 }
 
 /// Atomically replace `path` with `tmp` (same folder).

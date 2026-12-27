@@ -20,7 +20,8 @@ pub struct OpenOptions {
     pub writable: bool,
     /// 1-based partition to open. Default: the first FAT partition (or the bare volume).
     pub partition: Option<usize>,
-    /// For WLZ archives: which image (1-based number or member name). Default: the first.
+    /// For archives (WLZ, ZIP, 7z) and WIL lists: which image (1-based number, or member
+    /// name; for a WIL, the listed path or its file name). Default: the first.
     pub member: Option<String>,
     /// For APFS containers: which volume (1-based number or name). Default: the first.
     pub volume: Option<String>,
@@ -429,11 +430,8 @@ pub fn convert_with_progress(
     overwrite: bool,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<ConvertReport> {
-    if same_file(src, dst) {
-        return Err(Error::Invalid(
-            "source and destination are the same file".into(),
-        ));
-    }
+    let kind = kind.unwrap_or_else(|| ContainerKind::from_path(dst));
+    refuse_same_file(src, member, dst, kind, dynamic)?;
     // Reading a drive: keep Windows from changing it mid-copy where its volumes can be
     // locked (not the system disk, nor a volume with open files: those are read as they are).
     let _locks = if crate::device::is_device_path(src) {
@@ -443,14 +441,8 @@ pub fn convert_with_progress(
     };
     let mut from = container::open(src, false, member)?;
     let size = disk_size_of(from.as_mut())?;
-    let kind = kind.unwrap_or_else(|| ContainerKind::from_path(dst));
     let mut to: Box<dyn container::Disk> = if kind == ContainerKind::Cif {
-        // A CIF holds a CD's data track, so only a disc goes in.
-        if !container::cd::holds_disc(from.as_mut())? {
-            return Err(Error::Unsupported(
-                "CIF images of anything but a CD or DVD image (ISO 9660 or UDF)".into(),
-            ));
-        }
+        require_disc(from.as_mut())?;
         container::create_cif(dst, size, overwrite)?
     } else {
         container::create(dst, kind, size, dynamic, overwrite)?
@@ -464,7 +456,9 @@ pub fn convert_with_progress(
         }),
         Err(e) => {
             drop(to);
-            let _ = std::fs::remove_file(dst);
+            for f in container::output_files(dst, kind, dynamic) {
+                let _ = std::fs::remove_file(f);
+            }
             Err(e.into())
         }
     }
@@ -502,9 +496,56 @@ pub(crate) fn disk_size_of(from: &mut dyn container::Disk) -> Result<u64> {
     Ok(round_up(size, 512))
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => false,
+/// Refuse to write `dst` (and the other files an image there is made of, `dynamic` as for
+/// [`convert`]) when reading `src` (with `member`) reads one of them: the copy would wipe
+/// its own source. Files are compared by identity when they exist (hard links, a second
+/// name through a share), and every file the source reads counts: the image a WIL list
+/// names, a differencing disk's parents, a cue sheet's track file, split parts, extents.
+fn refuse_same_file(
+    src: &Path,
+    member: Option<&str>,
+    dst: &Path,
+    kind: ContainerKind,
+    dynamic: bool,
+) -> Result<()> {
+    let read: container::FileSet = container::files_read(src, member).into_iter().collect();
+    if container::output_files(dst, kind, dynamic)
+        .iter()
+        .any(|f| read.contains(f))
+    {
+        return Err(Error::Invalid(
+            "source and destination are the same file".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// A CIF holds a CD's data track, so only a disc goes in.
+fn require_disc(from: &mut dyn container::Disk) -> Result<()> {
+    if !container::cd::holds_disc(from)? {
+        return Err(Error::Unsupported(
+            "CIF images of anything but a CD or DVD image (ISO 9660 or UDF)".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// What [`convert`] (with `dynamic`) checks before it writes anything: `dst` is not a file
+/// the source reads, a container of its kind can be made, and (for a CIF) the source is a
+/// disc. Existing files are not checked. Nothing is written.
+pub(crate) fn check_convert(
+    src: &Path,
+    member: Option<&str>,
+    dst: &Path,
+    dynamic: bool,
+) -> Result<()> {
+    let kind = ContainerKind::from_path(dst);
+    refuse_same_file(src, member, dst, kind, dynamic)?;
+    if kind == ContainerKind::Cif {
+        container::check_create_cif(dst)?;
+        let mut from = container::open(src, false, member)?;
+        require_disc(from.as_mut())
+    } else {
+        container::check_create(dst, kind)
     }
 }

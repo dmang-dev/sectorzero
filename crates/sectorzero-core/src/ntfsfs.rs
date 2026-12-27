@@ -3,7 +3,6 @@
 //! Compressed and encrypted files are reported as unsupported rather than read wrongly.
 
 use std::cell::RefCell;
-use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
@@ -14,7 +13,9 @@ use ntfs::structured_values::{NtfsFileAttributeFlags, NtfsFileName, NtfsFileName
 use ntfs::{Ntfs, NtfsAttributeFlags, NtfsError, NtfsFile, NtfsTime};
 
 use crate::error::{Error, Result, display};
-use crate::volume::{Attributes, Entry, Stats, host_safe_name, join, split_parent};
+use crate::volume::{
+    Attributes, Entry, Stats, create_host_file, host_target, join, make_host_dir, split_parent,
+};
 use crate::window::Window;
 
 /// File records below this number are NTFS metadata ($MFT, $Bitmap, …) or reserved.
@@ -255,7 +256,7 @@ impl NtfsFs {
 
     pub(crate) fn extract(&self, src: &str, dest: &Path, overwrite: bool) -> Result<Stats> {
         let w = &mut *self.w.borrow_mut();
-        fs::create_dir_all(dest)?;
+        make_host_dir(dest)?;
         let mut stats = Stats::default();
         let (record, found) = self
             .lookup(w, src)?
@@ -289,9 +290,9 @@ impl NtfsFs {
         overwrite: bool,
         stats: &mut Stats,
     ) -> Result<()> {
-        let target = dest.join(host_safe_name(&f.name));
+        let target = host_target(dest, &f.name);
         if f.is_dir {
-            fs::create_dir_all(&target)?;
+            make_host_dir(&target)?;
             stats.dirs += 1;
             return self.extract_dir(w, f.record, &target, overwrite, stats);
         }
@@ -299,7 +300,7 @@ impl NtfsFs {
             return Err(Error::Exists(target.display().to_string()));
         }
         let file = self.ntfs.file(w, f.record).map_err(err)?;
-        let mut out = File::create(&target)?;
+        let mut out = create_host_file(&target)?;
         stats.bytes += read_data(&file, w, &mut out)?;
         stats.files += 1;
         let secs = nt_secs(f.modified);

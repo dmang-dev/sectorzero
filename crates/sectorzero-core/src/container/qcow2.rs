@@ -582,6 +582,13 @@ impl Disk for Qcow2Disk {
         info
     }
 
+    fn backing_files(&self) -> Vec<std::path::PathBuf> {
+        super::parent_files(
+            self.backing_name.as_deref().map(Path::new),
+            self.backing.as_deref(),
+        )
+    }
+
     fn is_allocated(&mut self, offset: u64, len: u64) -> io::Result<bool> {
         let cs = self.cluster_size();
         let first = offset / cs;

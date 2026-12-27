@@ -36,6 +36,7 @@
     <div class="group">
       <button id="btnSaveAs" data-needs-image title="Save a copy as IMA, IMZ, VHD, VHDX, VMDK, VDI, QCOW2 or a PC-98 format">Save as…</button>
       <button id="btnIso" title="Build an ISO image from a folder">Build ISO</button>
+      <button id="btnBatch" title="Turn a set of images or numbered folders into an image set, a list and extracted files; opens and saves batch files (.bwz)">Batch…</button>
       <button id="btnInfo" data-needs-image title="Image information">Info</button>
       <button id="btnTools" data-needs-image title="Checksums, listing export and more" aria-haspopup="menu" popovertarget="toolsMenu">Tools ▾</button>
     </div>
@@ -54,6 +55,9 @@
         <option value="macbinary">MacBinary</option>
       </select>
     </label>
+    <label class="part" id="memberWrap" hidden title="Which image of the list or archive to show">Image
+      <select id="memberSel" aria-label="Image"></select>
+    </label>
     <label class="part" id="partWrap" hidden>Partition
       <select id="partSel" aria-label="Partition"></select>
     </label>
@@ -65,7 +69,7 @@
     <section class="empty" id="empty">
       <h1>SectorZero</h1>
       <p data-i18n-html>Drop a disk image here, or use <strong>Open</strong> or <strong>New</strong>.</p>
-      <p class="hint">Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ/WLZ, VHD (including
+      <p class="hint">Opens raw and split raw images (.ima .img .vfd .flp .dsk .001), WinImage IMZ images and WIL/WLZ image lists, VHD (including
         differencing and undo disks), VHDX, VMDK, VDI, QCOW2 and PC-98 NHD/HDI/FDI (bare FAT volumes, MBR or GPT
         disks), plus ISO, BIN/CUE, NRG, MDS/MDF and CIF CD images.</p>
     </section>
@@ -294,6 +298,73 @@
       <menu>
         <button value="cancel" formnovalidate>Cancel</button>
         <button value="ok" class="primary">Choose folder…</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="batchDlg">
+    <form method="dialog">
+      <h2>Batch</h2>
+      <p class="hint">Each source disk goes to every target ticked below. Batch files (.bwz) from WinImage open and save here.</p>
+      <p class="hint" id="batchFile"></p>
+      <fieldset class="choice" id="batchSources">
+        <legend>Source</legend>
+        <label><input type="radio" name="batchSource" value="1" checked> Image files</label>
+        <label><input type="radio" name="batchSource" value="2"> Folders to inject</label>
+        <label><input type="radio" name="batchSource" value="0" id="batchSrcFloppy"> Floppy drive</label>
+      </fieldset>
+      <div data-src="1">
+        <select id="batchImages" multiple size="5" aria-label="Source images"></select>
+        <p class="row"><button type="button" id="batchAdd">Add…</button><button type="button" id="batchRemove">Remove</button></p>
+        <p class="hint">A list (.wil or .wlz) adds each of its images.</p>
+      </div>
+      <div data-src="2" hidden>
+        <label>First folder
+          <span class="row"><input id="batchInject" spellcheck="false" autocomplete="off"><button type="button" id="batchInjectPick">Browse…</button></span>
+        </label>
+        <label class="check"><input type="checkbox" id="batchInjectIncr"> Go on with the next numbered folders (DISK1, DISK2, …)</label>
+        <div class="grid">
+          <label>At most (0 = no limit) <input id="batchInjectMax" type="number" min="0" step="1" value="0"></label>
+          <label>Floppy format <select id="batchInjectFormat"></select></label>
+        </div>
+      </div>
+      <fieldset class="targets">
+        <legend>Targets</legend>
+        <label class="check"><input type="checkbox" id="batchToImages"> Image set</label>
+        <div class="indent" id="batchImagesWrap">
+          <label>First image
+            <span class="row"><input id="batchFirst" spellcheck="false" autocomplete="off"><button type="button" id="batchFirstPick">Browse…</button></span>
+          </label>
+          <p class="hint">The names count up from the first one: SET1, SET2, SET3… or ABC, ABC2, ABC3…</p>
+          <label class="check"><input type="checkbox" id="batchWlz"> Put the images into one compressed list (.wlz) instead of separate files</label>
+          <label><span id="batchListText">List file (.wil, optional)</span>
+            <span class="row"><input id="batchList" spellcheck="false" autocomplete="off"><button type="button" id="batchListPick">Browse…</button></span>
+          </label>
+          <label>Comment <textarea id="batchComment" rows="2" spellcheck="false"></textarea></label>
+          <label id="batchPasswordWrap" hidden>Password for the list (optional)
+            <input id="batchPassword" type="password" autocomplete="new-password" spellcheck="false">
+          </label>
+          <p class="hint" id="batchPasswordHint" hidden>Encrypts the images in the list the way WinImage does (AES). The password is not saved in the batch file.</p>
+        </div>
+        <label class="check"><input type="checkbox" id="batchToExtract"> Extract the files</label>
+        <div class="indent" id="batchExtractWrap">
+          <label>Folder
+            <span class="row"><input id="batchExtract" spellcheck="false" autocomplete="off"><button type="button" id="batchExtractPick">Browse…</button></span>
+          </label>
+          <label class="check"><input type="checkbox" id="batchExtractIncr" checked> One numbered folder per disk (OUT1, OUT2, …)</label>
+        </div>
+        <label class="check"><input type="checkbox" id="batchToFloppy"> Write floppies</label>
+      </fieldset>
+      <p class="hint">Floppy drives are not supported yet: a batch that reads or writes them is kept as it is but cannot run.</p>
+      <p class="hint" id="batchProgress" aria-live="polite"></p>
+      <dl id="batchLog"></dl>
+      <menu>
+        <button type="button" id="batchOpen">Open…</button>
+        <button type="button" id="batchSave">Save…</button>
+        <span class="spacer"></span>
+        <button value="cancel" id="batchClose" formnovalidate>Close</button>
+        <button type="button" id="batchCheck" title="Check the sources and the names without writing anything">Check</button>
+        <button type="button" class="primary" id="batchRun">Run</button>
       </menu>
     </form>
   </dialog>

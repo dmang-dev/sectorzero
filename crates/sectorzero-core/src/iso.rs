@@ -3,7 +3,6 @@
 //! extraction, as WinImage offers).
 
 use std::cell::RefCell;
-use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
@@ -11,7 +10,10 @@ use serde::Serialize;
 
 use crate::error::{Error, Result, display};
 use crate::util::*;
-use crate::volume::{Attributes, Entry, Stats, host_safe_name, join, norm, split_parent};
+use crate::volume::{
+    Attributes, Entry, Stats, create_host_file, host_target, join, make_host_dir, norm,
+    split_parent,
+};
 use crate::window::Window;
 
 const SECTOR: u64 = 2048;
@@ -372,7 +374,7 @@ impl IsoFs {
 
     pub(crate) fn extract(&self, src: &str, dest: &Path, overwrite: bool) -> Result<Stats> {
         let src = norm(src)?;
-        fs::create_dir_all(dest)?;
+        make_host_dir(dest)?;
         let rec = self
             .find(&src)?
             .ok_or_else(|| Error::NotFound(display(&src)))?;
@@ -394,9 +396,9 @@ impl IsoFs {
         overwrite: bool,
         stats: &mut Stats,
     ) -> Result<()> {
-        let target = dest.join(host_safe_name(&r.name));
+        let target = host_target(dest, &r.name);
         if r.is_dir {
-            fs::create_dir_all(&target)?;
+            make_host_dir(&target)?;
             stats.dirs += 1;
             for c in self.read_dir(r)? {
                 self.extract_rec(&c, &target, overwrite, stats)?;
@@ -406,7 +408,7 @@ impl IsoFs {
         if !overwrite && target.exists() {
             return Err(Error::Exists(target.display().to_string()));
         }
-        let mut out = File::create(&target)?;
+        let mut out = create_host_file(&target)?;
         let mut w = self.w.borrow_mut();
         let mut buf = vec![0u8; 1024 * 1024];
         for &(lba, len) in &r.extents {

@@ -54,6 +54,17 @@ pub const FLOPPY_FORMATS: &[FloppyFormat] = &[
     fmt("320", "320 KB 5.25\" DS/DD", 640, 2, 8, 1024, 112, 0xFF),
     fmt("360", "360 KB 5.25\" DS/DD", 720, 2, 9, 1024, 112, 0xFD),
     fmt("720", "720 KB 3.5\" DS/DD", 1440, 2, 9, 1024, 112, 0xF9),
+    // WinImage's "820 KB" (learned from an image it made): 82 tracks of 10 sectors.
+    fmt(
+        "820",
+        "820 KB 3.5\" (82 tracks, 10 sectors/track)",
+        1640,
+        2,
+        10,
+        1024,
+        112,
+        0xF9,
+    ),
     fmt("1200", "1.2 MB 5.25\" DS/HD", 2400, 2, 15, 512, 224, 0xF9),
     fmt("1440", "1.44 MB 3.5\" DS/HD", 2880, 2, 18, 512, 224, 0xF0),
     fmt(

@@ -20,9 +20,9 @@ WinImage here is the **disk image utility by Gilles Vollant** (1993–2023). It 
 | Raw sector image | .IMA .IMG .DSK | ✔ | ✔ | Native format. Uses a plain BPB. |
 | Virtual floppy | .VFD .FLP | ✔ | ✔ | Raw. Used by Virtual PC and PowerQuest. |
 | WinImage compressed image | .IMZ | ✔ | ✔ | A ZIP containing one .IMA (zlib). Can be encrypted. |
-| WinImage list | .WIL | ✔ | ✔ | Text list of image files plus a comment. Used for multi-disk sets. |
-| WinImage compressed list | .WLZ | ✔ | ✔ | A ZIP holding a .WIL and several .IMA files. Can be encrypted. |
-| Batch config | .BWZ | ✔ | ✔ | A text file holding saved Batch Assistant settings. |
+| WinImage list | .WIL | ✔ | ✔ | Text list of image files plus a comment. Used for multi-disk sets. SectorZero reads and writes them (see §5.1). |
+| WinImage compressed list | .WLZ | ✔ | ✔ | A ZIP holding a .WIL and several .IMA files. Can be encrypted. SectorZero makes them too (see §5.1). |
+| Batch config | .BWZ | ✔ | ✔ | A text file holding saved Batch Assistant settings. SectorZero loads, saves and runs them, except floppy-drive steps (see §5.1). |
 | Self-extractor | .EXE | ✔ | ✔ | A Win32 stub with embedded IMZ/WLZ (see §2.8). |
 | ISO-9660 CD/DVD | .ISO | ✔ | ✔ created from a CD, not from files | Edit is limited to replacing a file with one of the same name and size. |
 | Easy CD Creator image | .CIF | ✔ | ✗ | SectorZero writes them too (see §5.1). |
@@ -116,7 +116,7 @@ Features marked **[Pro]** need the Professional edition.
 - **Batch Assistant**, as a single dialog or a step-by-step wizard.
   - Sources: a set of floppies, a set of image files (.WIL or .WLZ), or a directory injected into images. A directory can be split across several images, and numbered folders auto-increment.
   - Destinations: floppies (optionally formatted), image files (auto-numbered, optionally with a .WIL or .WLZ), or extraction to folders.
-  - Settings can be saved and loaded as a .BWZ file.
+  - Settings can be saved and loaded as a .BWZ file (layout in §5.1, "Image lists and batch files").
 - Command line:
   - `winimage src [dst] [opts]`
   - `/E` and `/X` extract; `/I` injects; `/Nfmt` creates a new image; `/Tfmt` transforms the image size; `/F` formats; `/Q` and `/NX` set exit behavior; `/H` hides the window; `/MAKESFX`.
@@ -147,7 +147,7 @@ Features marked **[Pro]** need the Professional edition.
 | ISO | Everything (Windows Explorer, 7-Zip, xorriso, every burner and VM) |
 | CIF | Almost nothing current (IsoBuster, which is commercial) |
 | PFR | Paraben tools only |
-| WIL / BWZ | Plain text. No other tool uses them. |
+| WIL / BWZ | Plain text. SectorZero reads and writes both; no other tool uses them. |
 
 ---
 
@@ -200,7 +200,7 @@ There is **no open-source program that replaces WinImage end to end.** The piece
 2. **Don't write the file-system and container code from scratch.** DiscUtils (MIT) already does FAT, exFAT and NTFS read/write over VHD, VHDX, VMDK, VDI and raw, plus ISO building. That leaves defrag, resize and geometry change, IMZ/WLZ, batch, the physical-drive and floppy layers, and the UI as the real new work.
 3. **TotalImage is the closest project** (MIT, C#, active), but it is read-only today. One choice is to contribute write support to it instead of forking the effort. Starting fresh is still reasonable if you want a WinImage-style workflow, or if you want to go cross-platform.
 4. **Places to improve on WinImage:** VHDX, VDI and QCOW2; exFAT; NTFS write; cross-platform (Linux/macOS); using Windows' native VHD/VHDX/ISO mounting instead of an unsigned 2013 driver; SHA-256 checksums; scriptable CLI and library APIs.
-5. **Compatibility targets:** IMA/IMG, IMZ and WLZ (easy, since they are just ZIP), WIL, VFD/FLP, VHD and VMDK. PFR is proprietary and would need reverse engineering, so it is low priority. (Encrypted IMZ/WLZ are now supported; see §2.7.)
+5. **Compatibility targets:** IMA/IMG, IMZ and WLZ (easy, since they are just ZIP), WIL, VFD/FLP, VHD and VMDK. PFR is proprietary and would need reverse engineering, so it is low priority. (Encrypted IMZ/WLZ are now supported; see §2.7. WIL lists, WLZ creation and BWZ batch files are too; see §5.1.)
 
 ### 5.1 Implementation status (2026-11-22)
 
@@ -367,9 +367,9 @@ were verified by SectorZero after the kernel's writes. hfsplus ignores the Finde
 none of these volumes in the guest. Not tried yet: real Macs, Mac OS 9 or macOS reading the
 images, and Mac-made cartridge images.
 
-Still to do, roughly in order: low-level formatting of physical floppies, batch mode, NTFS
-writing, resizing ext/exFAT/NTFS partitions, converting a boot floppy into a
-bootable hard disk image, and the macOS and Android builds.
+Still to do, roughly in order: low-level formatting of physical floppies (and batches that read
+or write floppy drives), NTFS writing, resizing ext/exFAT/NTFS partitions, converting a boot
+floppy into a bootable hard disk image, and the macOS and Android builds.
 
 Password-encrypted IMZ/WLZ (2026-11-24): read, write, and set/change/remove the password, in
 the engine, `s0` (`--password`, `--encrypt`, `s0 password`) and the desktop app (password
@@ -616,3 +616,201 @@ subheader is stored twice, as XA subheaders are). WinImage 11 reads both too: it
 SectorZero-made CIFs in each layout (two discs each) with every file, size and date matching
 the source folders. The track icon is left blank. Chunk sizes stay below 2 GiB, for
 readers that take them as signed; a CIF holds at most a CD-sized or small DVD disc.
+
+Image lists and batch files (2026-12-25, `container/wil.rs`, `list.rs`, `batch.rs`): WIL lists
+open like images, WLZ lists are written as well as read, and BWZ batch files are loaded, saved
+and run (`s0 list`, `s0 batch`, the desktop app's Batch dialog). None of these formats is
+documented. Everything below was learned black-box from files WinImage 11 (unregistered) wrote:
+six Batch Assistant runs (images to a WIL set, images to a WLZ, a WLZ to extracted folders,
+numbered folders injected into new images, a WLZ to an encrypted WLZ, and one batch with two
+targets) and seven saved-only batch files that differ in the floppy format. The samples are
+kept locally and not committed; nothing was disassembled. WinImage writes a WIL only from the
+Batch Assistant (its main window has no list command), and an encrypted WLZ only as a batch
+target.
+
+A standalone WIL is text with CRLF after every line, including the last: `[Image]`, one entry
+per line (the absolute paths as they were typed, e.g. `P:\…\wil\SET1.IMA`), an empty line, then
+`[Comment]` and each comment line. With no comment the file ends `[Comment]\r\n\r\n`; with the
+comment "A", "B" it ends `[Comment]\r\nA\r\nB\r\n`. WinImage kept the lower-case `.wil` it
+offered for one list. The WIL inside a WLZ is named after the archive (`SET.WLZ` holds
+`SET.WIL`), lists bare member names, has two empty lines before `[Comment]`, and has no CRLF
+after the last comment line (an empty comment ends the file at `[Comment]\r\n`):
+
+```
+[Image]\r\nSET1.IMA\r\nSET2.IMA\r\nSET3.IMA\r\n\r\n\r\n[Comment]\r\nA\r\nB
+```
+
+SectorZero writes both layouts byte for byte and reads them tolerantly (a UTF-8 BOM, LF line
+ends, any case in section names, blank lines among the entries, unknown sections); a file counts
+as a list when, after an optional BOM and white space, it starts with `[Image]` and is at most 1
+MiB. Since WinImage writes `[Comment]` last, every line after it is comment text, even one that
+reads `[Image]`. Opening a WIL opens one listed image (the first, or `--member` by 1-based
+number, full entry or file name), and writes go to that image; an entry that names an IMZ or WLZ
+opens that archive's first image, so each entry is one disk. Relative entries resolve against
+the list's folder; an entry that does not exist (or a Windows path on another system) falls back
+to the same file name next to the list, so a set copied elsewhere still opens. A missing entry
+is an error that names it, and a list that names another list is refused. `s0 info` shows the
+list as the container, the listed image's kind as its variant, all the entries and the comment.
+
+A WLZ as WinImage writes it: the images first, each deflated (method 8) with an 8-byte `WI`
+extra field (u32 1, u32 image size), then the WIL, stored (method 0) with no extra field. Local
+headers say version 10, flags 0 (bit 0 when encrypted) and the current DOS date and time; the
+central directory says made-by 0x000A, version 10, internal attributes 0, external attributes
+0x20, with the same extra fields. The archive comment is the list comment (CRLF line breaks).
+Encrypted members also carry the `SI` field (§2.7); the WIL stays unencrypted even then. `s0
+list x.wlz` writes exactly this, one member per source image holding its whole virtual disk as
+raw sectors, and encrypts the images when the list has a password (`--encrypt`). Members default
+to `<list name>1.IMA`, `<list name>2.IMA`, …, or follow `--images`, and must be under 4 GiB. The
+archive as a whole must stay under 4 GiB too (its header offsets are 32-bit), but that depends
+on how well the images compress, so it is found only while the WLZ is written; a batch then puts
+back everything it wrote or replaced (below). Rebuilding WinImage's `SET.WLZ` from its own
+members gives the same names, flags, methods, extra fields and WIL bytes. A source that is
+itself a list (a WIL or WLZ), or any other file holding several images (a ZIP or 7z of images,
+for example), adds all its images. Finding them reads only the list text or the ZIP central
+directory, so an encrypted source needs its password only when its data is read, not to save a
+batch. `s0 list x.wil` lists plain image files where they are, as absolute paths; images inside
+an archive or list need `--images`, which copies every source to numbered files (any container,
+from the extension) and lists the copies. Lists and copies are written only when none of them
+exists yet (or with `--force`), into folders made as needed (for a WIL or a WLZ). With
+`--force`, an existing copy is first renamed aside to `<name>.s0-bak` (or `.s0-bak-2`, …) in its
+folder; if a later step fails, what was written is removed and the backups get their names back,
+and on success the backups are deleted. The list itself, WIL or WLZ, goes to a temporary file
+next to it that is swapped in as the last step, so a failure leaves the old list as it was.
+
+A BWZ is INI text with CRLF after every line, including the last. Every section is always
+written, in this order, with these keys (the values are what WinImage wrote):
+
+```
+[General]        TargFlop, TargImg, TargExtr = TRUE/FALSE (the ticked targets);
+                 Source = 0 floppies, 1 image files, 2 folders to inject
+[SrcFlop]        NbFlop=1, bFlopUnit=4294967295 (u32; all ones = no drive chosen)
+[SrcImg]         PosFormat, IncrDir, NbImage, then for N = 1…NbImage:
+                 PosReadN, ListImageN, ListReadFNN
+[SrcImgComment]  the comment lines as they are; a single empty line for no comment
+[SrcInj]         PosFormat, PathSrcInj (first folder or empty), IncrDir, NbMaxIncr (0 = no limit)
+[TargImg]        FnList (.wil/.wlz list or empty), FnIma (first image), Wlz = TRUE/FALSE
+[TargImgComment] as [SrcImgComment]
+[TargExtr]       PathExtr (first folder), IncrExtr
+[TargFlop]       NbFlop, bFlopUnit, FormFlop (format the floppies)
+```
+
+Paths keep the case WinImage had them in (sometimes upper-cased); a batch that never set an
+extraction folder holds the user's temporary folder there. The password of an encrypted target
+list is not stored. Sections that the batch does not use keep whatever the dialog last held,
+so values can disagree: one sample has `FnList=…\SET-ENC.WLZ` with `Wlz=FALSE`, another keeps
+`SrcImg` entries while `Source=2`. `ListImageN` is the image file, or the archive that holds it;
+`ListReadFNN` is the member name in that archive, or the path again for a plain file.
+`PosReadN` is the offset of the member's local ZIP header inside the WLZ (0 for plain files);
+SectorZero finds members by name but writes the offset too when it records a WLZ member
+(`SET.WLZ` gives 0, 22552 and 65594, as in WinImage's files). An image named in a WIL is
+recorded as a plain entry of that image, or, when the WIL names an IMZ or WLZ, as that
+archive's first member with its offset, so a WIL source is one disk per entry in `s0 info`,
+`s0 list` and `s0 batch` alike. `PosFormat` is WinImage's internal floppy format
+number. Only the `SrcInj` one has a known effect (it is the format of the injected images; the
+"change format" option for image sources is not saved):
+
+| PosFormat | Format | s0 id | Seen in a file? |
+|---|---|---|---|
+| 0 | 160 KB | `160` | yes |
+| 1 | 180 KB | `180` | no, from the dialog order |
+| 2 | 320 KB | `320` | no, from the dialog order |
+| 3 | 360 KB | `360` | no, from the dialog order |
+| 4 | 720 KB | `720` | no, from the dialog order |
+| 5 | 1.2 MB | `1200` | no, from the dialog order |
+| 6 | 1.44 MB | `1440` | yes |
+| 7 | 2.88 MB | `2880` | yes |
+| 8 | DMF, 2048-byte clusters | `dmf2048` | yes |
+| 9 | DMF, 1024-byte clusters | `dmf1024` | yes |
+| 10 | 1.68 MB | `1680` | yes |
+| 11 | 1.72 MB | `1720` | yes |
+| 12 | 820 KB | `820` | yes |
+
+The 820 KB format was new to SectorZero. The image WinImage made in it has 512-byte sectors,
+2 sectors per cluster, 1 reserved sector, 2 FATs of 3 sectors, 112 root entries, 1640 sectors,
+media byte F9, 10 sectors per track and 2 heads, i.e. 82 tracks of a 3.5" double-density disk;
+it is now the `820` preset (`s0 new -f 820`). SectorZero's loader takes LF too, fills missing
+keys with a fresh dialog's defaults, uses the entries present when `NbImage` disagrees, and keeps
+unknown keys and sections for saving (unknown keys go at the end of their section, unknown
+sections after `[TargFlop]`). A comment section ends only at the section WinImage writes after
+it (`[SrcInj]` after `[SrcImgComment]`, `[TargExtr]` after `[TargImgComment]`), at the last line
+naming that section before the next comment section, so a comment may hold any bracketed line,
+that one included; if the file lacks that section, the next known section ends the comment.
+(A comment holding the following section's name and then a later comment section's name, in
+that order, is still misread.) Every sample file loads and saves back byte for byte.
+
+WinImage is an ANSI program, so WIL and BWZ text is taken to be in the Windows ANSI code page
+(CP-1252 here; the samples are all ASCII, so this was not seen in a file). "ANSI" below is the
+system's ANSI code page on Windows, and CP-1252 elsewhere or when that code page is UTF-8
+(65001), so that bytes that are not UTF-8 still read and save back unchanged. SectorZero reads,
+in this order: text with a UTF-8 BOM as UTF-8 (if the rest is not valid UTF-8, the BOM is
+dropped and the rest read as ANSI, and a save writes it back as ANSI without the BOM); plain
+ASCII as ANSI; on a double-byte code page (932, 936, 949, 950) any text that is valid in it as
+ANSI, since many such strings are valid UTF-8 as well (GBK `系统` is `CF B5 CD B3`, which UTF-8
+reads as two Greek letters); then valid UTF-8 (a hand-edited file) as UTF-8, and anything else
+as ANSI. A loaded file is saved back in the encoding it came in. New lists and batch files are
+ANSI when every character fits, and otherwise UTF-8 with a BOM, so that they cannot be taken for
+ANSI when read back. A WLZ's embedded list, archive comment and member names share one encoding:
+the list is encoded once, and the comment and names follow it (ANSI names without
+general-purpose flag bit 11, UTF-8 names with it). Reading a ZIP, a name with bit 11 is UTF-8
+and any other name is read like list text. When SectorZero rewrites an IMZ or WLZ (to add,
+change or delete files), it keeps the archive comment and the image member's name byte for byte;
+only a new comment or name is encoded. Whether WinImage reads BOM-marked lists or ANSI member
+names with non-ASCII characters was not checked (no sample has non-ASCII text).
+
+Naming, seen in the runs: the images of a set count up from the first name's trailing number
+(`SET1.IMA`, `SET2.IMA`, `SET3.IMA`); a first name without one is kept for the first disk and
+the others get 2, 3, … (`ABC.IMA`, `ABC2.IMA`, `ABC3.IMA`), keeping the extension. Folders count
+up the same way when "increment" is ticked (`DISK1`, `DISK2`, `DISK3`, for extraction and for
+injected sources), but a folder name without a trailing number is not numbered at all: every
+disk was extracted into the same `OUT`. Zero-padded numbers were not sampled; SectorZero keeps at
+least their width (`SET08`, `SET09`, `SET10`), counts before a compression extension
+(`X1.img.zip`, `X2.img.zip`), and takes injected folders up to the first
+numbered one that does not exist, or `NbMaxIncr` of them. Each injected folder became a new
+floppy of the chosen format with no volume label; WinImage made the images and list in one run
+(`INJ1.IMA` … `INJ3.IMA` and `INJ1.wil`). With `Wlz=TRUE` only the WLZ is written, no loose
+images; with `Wlz=FALSE` the images are written and, if `FnList` is set, a standalone WIL of
+their absolute paths. Each disk goes to every ticked target.
+
+`s0 batch` runs these semantics, from a `.bwz` or from options (which `--save` writes as one).
+It checks every source, format and output before writing anything: an existing output stops the
+batch unless `--force`, and so do extracted files that already exist or that two disks would
+both put in a shared folder (with `--force` the later disk's file wins). The same checks cover
+what a target can hold (a CIF needs a disc; a WLZ refuses `.wil` member names, members of 4 GiB
+or more and a comment or list too long for the archive; a compressed name such as `X1.cue.gz` or
+`X1.wil.gz` gets the refusals of the kind inside it) and every file an output writes (a fixed
+VMDK's `-flat.vmdk` extent too). Whatever `--force` says, the batch (like `s0 list` and `s0
+convert`) refuses outputs and extracted files that would replace a file a source reads: the
+source itself, the image a source list names, and the files behind it (a differencing disk's
+parents, a VMDK's extents, a CUE's BIN, the other parts of a split image, EWF or DMG segments,
+and so on). These are compared by file identity when the output exists (volume serial number and
+file ID on Windows, device and inode elsewhere), so a hard link, `\\localhost\C$\…` or another
+share name for the same file is caught; outputs that do not exist yet are compared by path. Also
+refused: an extracted file that would be an image or the list of the same batch, two images or
+an image and the list that would be one file, a file on one disk and a folder of the same name
+on another (or in the way on disk), and output paths below an existing file. The extraction is
+planned with the host-safe names the extractors write (`a:b` becomes `a_b`). If a step still
+fails, everything the run wrote is removed, and files it replaced (renamed aside to
+`<name>.s0-bak` first, as for `s0 list`) get their names back. `--dry-run` reports the plan; it
+still builds injected floppies in a temporary folder (always removed), so a folder too big for
+the format is caught, but writes nothing to the targets. Extraction takes each disk's default
+volume, like `s0 extract` without `-p`. Missing folders for the images, the list and the
+extracted files are made when the run writes (the samples were all written into folders that
+already existed). A `.wlz` target list is encrypted when given a password (`--encrypt`, or the
+dialog's field), since the file does not hold one. An image set with `Wlz=FALSE` and an `FnList`
+that is not a `.wil` is refused rather than guessed at. Batches with `Source=0` or
+`TargFlop=TRUE` read, write and (with `FormFlop`) format real floppy disks: they are loaded and
+saved unchanged, but running one is refused as unsupported. Floppy work waits for a separate,
+isolated test machine rather than the development one, and low-level floppy formatting is not
+written yet (see "Still to do"). The same reason left the floppy keys (`NbFlop`, `bFlopUnit`,
+`FormFlop`) known only by their default values: no floppy batch was sampled.
+
+WinImage 11 reads what SectorZero writes. A WIL from `s0 list` opens (File > Open sends lists
+and WLZs to the Batch Assistant) with its images and comment; a WLZ from `s0 list`, plain or
+encrypted with `--encrypt` (WinImage asks for the password when the batch runs), shows its
+members and comment, and WinImage extracts every disk to the same files as from its own WLZ. A
+`.bwz` saved by `s0 batch --save` loads with every setting and runs: the image copies match the
+sources and the extracted folders are right. One WinImage behaviour showed up there: when it
+loads any `.bwz`, its own included, it does not apply `Wlz=TRUE`, and writes loose images plus
+a standalone WIL text file under the `.wlz` name. SectorZero follows the key and writes the WLZ,
+as WinImage does when the batch is set up in the dialog. The Batch Assistant's Open button reads
+only `.bwz` files.

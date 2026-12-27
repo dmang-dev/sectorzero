@@ -11,7 +11,7 @@ const dialog = {
 };
 const { getCurrentWebview } = window.__TAURI__.webview;
 
-const IMAGE_EXTS = ['ima', 'img', 'vfd', 'flp', 'dsk', 'imz', 'wlz', 'vhd', 'vud', 'avhd', 'vhdx', 'avhdx', 'vmdk', 'vdi', 'qcow2', '001',
+const IMAGE_EXTS = ['ima', 'img', 'vfd', 'flp', 'dsk', 'imz', 'wlz', 'wil', 'vhd', 'vud', 'avhd', 'vhdx', 'avhdx', 'vmdk', 'vdi', 'qcow2', '001',
   'nhd', 'hdi', 'fdi', 'iso', 'cue', 'bin', 'nrg', 'mds', 'mdf', 'cif', 'gz', 'xz', 'zst', 'bz2', 'zip', '7z', 'ova', 'mrimgx', 'dmg', 'sparseimage', 'e01', 's01'];
 const allFiles = () => ({ name: t('All files'), extensions: ['*'] });
 const imageFilters = () => [{ name: t('Disk images'), extensions: IMAGE_EXTS }, allFiles()];
@@ -26,6 +26,7 @@ const filterFor = (container) => [
 const state = {
   image: null,       // { path, name, info }
   partition: null,   // selected partition number, null = default
+  member: null,      // selected image of a list or archive (1-based number as text), null = the first
   dir: '',           // current folder inside the image, '' = root
   entries: [],
   selected: new Set(), // entry paths
@@ -196,24 +197,32 @@ async function askPassword(text, hint = '') {
 }
 
 // Open an image; encrypted IMZ/WLZ images ask for their password until it is right.
-async function openImage(path, partition = null) {
-  let password = null;
+// `member` picks the image inside a list or archive (WIL, WLZ, ZIP, 7z…). The error names
+// the file that needs the password: for a WIL list, the image it names. `password` is
+// tried first, if given. Resolves with false when a password prompt is cancelled.
+async function openImage(path, partition = null, member = null, password = null) {
   for (;;) {
     try {
-      state.image = await invoke('open_image', { path, partition, member: null, password });
+      state.image = await invoke('open_image', { path, partition, member, password });
       break;
     } catch (e) {
       if (!e || (e.kind !== 'password_needed' && e.kind !== 'wrong_password')) throw e;
+      // Given a password and still asked for one: asking again would never end.
+      if (e.kind === 'password_needed' && password) throw e;
+      // "Wrong" only for a password typed here: one remembered from earlier (a list's,
+      // carried to its images) can be wrong for this image before anything was typed.
       password = await askPassword(
-        t('{name} is encrypted. Enter its password:', { name: baseName(path) }),
-        e.kind === 'wrong_password' ? t('Wrong password. Try again.') : '',
+        t('{name} is encrypted. Enter its password:', { name: baseName(e.path || path) }),
+        e.kind === 'wrong_password' && password ? t('Wrong password. Try again.') : '',
       );
-      if (password === null) return;
+      if (password === null) return false;
     }
   }
   state.partition = partition;
+  state.member = member;
   state.dir = '';
   await refresh();
+  return true;
 }
 
 async function refreshInfo() {
@@ -235,7 +244,7 @@ async function refresh(keepSelection = false) {
 
 async function closeImage() {
   await invoke('close_image');
-  Object.assign(state, { image: null, partition: null, dir: '', entries: [], anchor: null });
+  Object.assign(state, { image: null, partition: null, member: null, dir: '', entries: [], anchor: null });
   state.selected.clear();
   render();
 }
@@ -385,6 +394,7 @@ async function actionNew() {
   $('newPassword').value = '';
   state.image = await invoke('new_image', { spec });
   state.partition = null;
+  state.member = null;
   state.dir = '';
   await refresh();
 }
@@ -668,6 +678,347 @@ async function actionIso() {
   if (open) await openImage(dest);
 }
 
+// ---------- batch ----------
+
+// The batch being edited (a BatchFile as the backend sends it, kept between openings so
+// keys the dialog does not show survive a save), its file, and the passwords of encrypted
+// sources asked for so far, by path (the backend registers them only while a batch call
+// runs). `task` is the batch running, `openList` the list to open when the dialog closes,
+// with `openPassword`, the password it was written with.
+const batch = { data: null, file: null, formats: null, passwords: {}, running: false, task: null, openList: null, openPassword: null };
+const batchFilters = () => [{ name: t('Batch files (.bwz)'), extensions: ['bwz'] }, allFiles()];
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+const folderOf = (p) => {
+  const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+  if (i < 0) return null;
+  // A root keeps its separator: "C:" alone would mean the current folder of drive C.
+  const root = p.slice(0, i + 1);
+  return /^([A-Za-z]:)?[\\/]$/.test(root) ? root : p.slice(0, i);
+};
+
+// A source entry as the list shows it, by file name so the member stays in sight, and in
+// full (for the tooltip).
+function batchEntryText(e, full = false) {
+  const member = e.read_fn && !sameName(e.read_fn, e.image) ? e.read_fn : null;
+  const image = full ? e.image : baseName(e.image);
+  return member ? `${image} › ${member}` : image;
+}
+
+function fillBatchImages() {
+  $('batchImages').replaceChildren(...batch.data.images.map((e, i) => {
+    const o = document.createElement('option');
+    o.value = String(i);
+    o.textContent = batchEntryText(e);
+    o.title = batchEntryText(e, true);
+    return o;
+  }));
+}
+
+async function fillBatchFormats(selected) {
+  if (!batch.formats) batch.formats = await invoke('batch_formats');
+  const options = batch.formats.map(({ number, format }) => [number, format.name]);
+  if (!options.some(([n]) => n === selected)) options.push([selected, t('Format number {n} (unknown)', { n: selected })]);
+  $('batchInjectFormat').replaceChildren(...options.map(([n, name]) => {
+    const o = document.createElement('option');
+    o.value = String(n);
+    o.textContent = name;
+    return o;
+  }));
+  $('batchInjectFormat').value = String(selected);
+}
+
+async function fillBatch(b) {
+  batch.data = structuredClone(b);
+  for (const r of document.querySelectorAll('input[name="batchSource"]')) r.checked = Number(r.value) === b.source;
+  fillBatchImages();
+  $('batchInject').value = b.inject_folder;
+  $('batchInjectIncr').checked = b.inject_increment;
+  $('batchInjectMax').value = String(b.inject_max);
+  await fillBatchFormats(b.inject_format);
+  $('batchToImages').checked = b.target_images;
+  $('batchFirst').value = b.first_image;
+  $('batchWlz').checked = b.wlz;
+  $('batchList').value = b.list;
+  $('batchComment').value = b.target_comment.replace(/\r\n/g, '\n');
+  $('batchToExtract').checked = b.target_extract;
+  $('batchExtract').value = b.extract_folder;
+  $('batchExtractIncr').checked = b.extract_increment;
+  $('batchToFloppy').checked = b.target_floppy;
+  $('batchFile').textContent = batch.file ? t('Batch file: {path}', { path: batch.file }) : '';
+  $('batchProgress').textContent = '';
+  fillList($('batchLog'), []);
+  syncBatch();
+}
+
+// The batch as the dialog shows it; what the dialog does not show is kept from the file.
+function gatherBatch() {
+  const b = structuredClone(batch.data);
+  const src = document.querySelector('input[name="batchSource"]:checked');
+  if (src) b.source = Number(src.value);
+  b.inject_folder = $('batchInject').value.trim();
+  b.inject_increment = $('batchInjectIncr').checked;
+  b.inject_max = Math.max(0, Math.floor(Number($('batchInjectMax').value) || 0));
+  b.inject_format = Number($('batchInjectFormat').value);
+  b.target_images = $('batchToImages').checked;
+  b.first_image = $('batchFirst').value.trim();
+  b.wlz = $('batchWlz').checked;
+  b.list = $('batchList').value.trim();
+  b.target_comment = $('batchComment').value.replace(/\s+$/, '').replace(/\r?\n/g, '\r\n');
+  b.target_extract = $('batchToExtract').checked;
+  b.extract_folder = $('batchExtract').value.trim();
+  b.extract_increment = $('batchExtractIncr').checked;
+  b.target_floppy = $('batchToFloppy').checked;
+  return b;
+}
+
+function syncBatch() {
+  const src = document.querySelector('input[name="batchSource"]:checked')?.value;
+  for (const el of document.querySelectorAll('#batchDlg [data-src]')) el.hidden = el.dataset.src !== src;
+  // Floppy drives cannot be chosen; a loaded batch that uses them shows it (and can drop it).
+  $('batchSrcFloppy').disabled = src !== '0';
+  $('batchToFloppy').disabled = !$('batchToFloppy').checked;
+  const images = $('batchToImages').checked;
+  for (const el of $('batchImagesWrap').querySelectorAll('input, textarea, button')) el.disabled = !images;
+  const wlz = $('batchWlz').checked;
+  $('batchListText').textContent = wlz ? t('List file (.wlz)') : t('List file (.wil, optional)');
+  $('batchPasswordWrap').hidden = !wlz;
+  $('batchPasswordHint').hidden = !wlz;
+  for (const el of $('batchExtractWrap').querySelectorAll('input, button')) el.disabled = !$('batchToExtract').checked;
+  $('batchInjectMax').disabled = !$('batchInjectIncr').checked;
+  $('batchRemove').disabled = batch.running || !$('batchImages').selectedOptions.length;
+  for (const id of ['batchRun', 'batchCheck', 'batchOpen', 'batchSave', 'batchClose', 'batchAdd']) $(id).disabled = batch.running;
+}
+
+// Call fn(passwords), asking for the password of each encrypted source file it names.
+// Resolves with null when a password prompt is cancelled. A password that turned out
+// wrong, or whose prompt was cancelled, is forgotten.
+async function withSourcePasswords(fn) {
+  for (;;) {
+    try {
+      return await fn(batch.passwords);
+    } catch (e) {
+      if (!e || !e.path || (e.kind !== 'password_needed' && e.kind !== 'wrong_password')) throw e;
+      const given = Object.hasOwn(batch.passwords, e.path);
+      delete batch.passwords[e.path];
+      // Given already and still needed: the password is not this file's to give.
+      if (e.kind === 'password_needed' && given) throw e;
+      const pw = await askPassword(
+        t('{name} is encrypted. Enter its password:', { name: baseName(e.path) }),
+        e.kind === 'wrong_password' && given ? t('Wrong password. Try again.') : '',
+      );
+      if (pw === null) return null;
+      batch.passwords[e.path] = pw;
+    }
+  }
+}
+
+function batchProgress(p) {
+  const name = baseName(p.path);
+  const steps = {
+    check: () => t('Checking {name}: disk {disk} of {disks}', { name, disk: p.disk, disks: p.disks }),
+    build: () => t('Building an image from {name}: disk {disk} of {disks}', { name, disk: p.disk, disks: p.disks }),
+    image: () => t('Writing {name}: disk {disk} of {disks}', { name, disk: p.disk, disks: p.disks }),
+    extract: () => t('Extracting disk {disk} of {disks} to {name}', { name, disk: p.disk, disks: p.disks }),
+    list: () => t('Writing the list {name}', { name }),
+  };
+  const text = (steps[p.step] ?? steps.check)();
+  setStatus(text);
+  $('batchProgress').textContent = text;
+}
+
+function showBatchReport(r) {
+  const rows = r.disks.map((d, i) => {
+    const out = [];
+    if (d.image) out.push(d.image);
+    if (d.member) out.push(t('{name} in the list', { name: d.member }));
+    if (d.extract_folder) {
+      out.push(d.extracted ? t('{folder} ({files} file(s))', { folder: d.extract_folder, files: d.extracted.files }) : d.extract_folder);
+    }
+    return [t('Disk {n}', { n: i + 1 }), `${d.source} → ${out.join(', ')}`];
+  });
+  if (r.list) {
+    rows.push([t('List'), r.list_report ? t('{path} ({n} image(s))', { path: r.list, n: r.list_report.members.length }) : r.list]);
+  }
+  fillList($('batchLog'), rows);
+  const n = r.disks.length;
+  const text = r.dry_run ? t('Check passed: {n} disk(s); nothing was written', { n }) : t('Batch done: {n} disk(s)', { n });
+  $('batchProgress').textContent = text;
+  setStatus(text);
+}
+
+// The open image after a batch that may have rewritten it: shown again, or if it changed
+// too much for that (a member that is gone, a new password), reopened from its first
+// image; if even that fails, closed. `listPassword` is tried first for the list just written.
+async function refreshAfterBatch(r, listPassword) {
+  if (!state.image) return;
+  try {
+    await refreshInfo();
+    await refresh(true);
+    return;
+  } catch { /* reopened below */ }
+  const path = state.image.path;
+  const password = r.list && listPassword && sameName(r.list, path) ? listPassword : null;
+  try {
+    if (await openImage(path, null, null, password)) return;
+    await closeImage();
+  } catch (e) {
+    await closeImage();
+    await showError(e);
+  }
+}
+
+async function runBatch(dryRun) {
+  const b = gatherBatch();
+  const password = b.target_images && b.wlz && $('batchPassword').value ? $('batchPassword').value : null;
+  const baseDir = batch.file ? folderOf(batch.file) : null;
+  let openNow = false;
+  batch.running = true;
+  syncBatch();
+  fillList($('batchLog'), []);
+  const start = dryRun ? t('Checking the batch…') : t('Running the batch…');
+  $('batchProgress').textContent = start;
+  setStatus(start);
+  try {
+    const r = await withOverwrite((overwrite) => withSourcePasswords((passwords) => invoke('run_batch', {
+      batch: b, baseDir, overwrite, dryRun, password, passwords,
+    })));
+    if (!r) {
+      $('batchProgress').textContent = t('Batch cancelled');
+      setStatus(t('Batch cancelled'));
+      return;
+    }
+    showBatchReport(r);
+    if (dryRun) return;
+    // The open image may be one the batch just wrote.
+    await refreshAfterBatch(r, password);
+    if (r.list && await dialog.ask(t('Wrote {name}. Open it now?', { name: baseName(r.list) }), { title: t('Batch'), kind: 'info' })) {
+      batch.openList = r.list;
+      batch.openPassword = password;
+      openNow = true;
+    }
+  } catch (e) {
+    if (e && e.kind === 'relative_path') {
+      e = new Error(t('The batch is not saved, so the relative path {path} has no folder to start from. Use a full path, or save the batch first.', { path: e.path }));
+    }
+    $('batchProgress').textContent = e && e.message ? e.message : String(e);
+    await showError(e);
+  } finally {
+    batch.running = false;
+    syncBatch();
+  }
+  // Only now: the dialog does not close while a batch runs.
+  if (openNow) $('batchDlg').close('open');
+}
+
+async function actionBatch() {
+  if (!batch.data) batch.data = await invoke('load_batch', { path: null });
+  await fillBatch(batch.data);
+  for (const r of document.querySelectorAll('input[name="batchSource"]')) r.onchange = syncBatch;
+  for (const id of ['batchToImages', 'batchToExtract', 'batchToFloppy', 'batchInjectIncr', 'batchImages']) $(id).onchange = syncBatch;
+  $('batchWlz').onchange = () => {
+    // Keep the list name's extension in step with the kind of list.
+    const wlz = $('batchWlz').checked;
+    $('batchList').value = $('batchList').value.replace(wlz ? /\.wil$/i : /\.wlz$/i, wlz ? '.wlz' : '.wil');
+    syncBatch();
+  };
+  $('batchAdd').onclick = async () => {
+    try {
+      const picked = await dialog.open({ title: t('Add source images'), multiple: true, filters: imageFilters() });
+      if (!picked) return;
+      const paths = Array.isArray(picked) ? picked : [picked];
+      const entries = await withSourcePasswords((passwords) => invoke('batch_images', { paths, passwords }));
+      if (!entries) return;
+      batch.data = gatherBatch();
+      batch.data.images.push(...entries);
+      fillBatchImages();
+      syncBatch();
+    } catch (e) { await showError(e); }
+  };
+  $('batchRemove').onclick = () => {
+    const drop = new Set([...$('batchImages').selectedOptions].map((o) => Number(o.value)));
+    batch.data = gatherBatch();
+    batch.data.images = batch.data.images.filter((_, i) => !drop.has(i));
+    fillBatchImages();
+    syncBatch();
+  };
+  const pickFolder = (input, title) => async () => {
+    const p = await dialog.open({ title, directory: true, multiple: false, defaultPath: $(input).value || undefined });
+    if (p) $(input).value = p;
+  };
+  $('batchInjectPick').onclick = pickFolder('batchInject', t('First folder to inject'));
+  $('batchExtractPick').onclick = pickFolder('batchExtract', t('Folder to extract the files to'));
+  $('batchFirstPick').onclick = async () => {
+    const p = await dialog.save({
+      title: t('First image of the set'), defaultPath: $('batchFirst').value || 'SET1.IMA',
+      filters: [...filterFor('raw'), ...filterFor('imz'), allFiles()],
+    });
+    if (p) $('batchFirst').value = p;
+  };
+  $('batchListPick').onclick = async () => {
+    const wlz = $('batchWlz').checked;
+    const p = await dialog.save({
+      title: t('List file'), defaultPath: $('batchList').value || (wlz ? 'SET.WLZ' : 'SET.WIL'),
+      filters: wlz ? [{ name: 'WLZ', extensions: ['wlz'] }] : [{ name: t('Image list (.wil)'), extensions: ['wil'] }],
+    });
+    if (p) $('batchList').value = p;
+  };
+  $('batchOpen').onclick = async () => {
+    try {
+      const path = await dialog.open({ title: t('Open batch file'), multiple: false, filters: batchFilters() });
+      if (!path) return;
+      const b = await invoke('load_batch', { path });
+      batch.file = path;
+      await fillBatch(b);
+      setStatus(t('Loaded {name}', { name: baseName(path) }));
+    } catch (e) { await showError(e); }
+  };
+  $('batchSave').onclick = async () => {
+    try {
+      const path = await dialog.save({ title: t('Save batch file'), defaultPath: batch.file || 'batch.bwz', filters: batchFilters() });
+      if (!path) return;
+      const b = gatherBatch();
+      // Saved into another folder, relative paths are made full paths (the batch comes back).
+      const baseDir = batch.file ? folderOf(batch.file) : null;
+      const rebased = await invoke('save_batch', { path, batch: b, baseDir });
+      batch.file = path;
+      if (rebased) await fillBatch(rebased);
+      else batch.data = b;
+      $('batchFile').textContent = t('Batch file: {path}', { path });
+      setStatus(t('Saved {name}', { name: baseName(path) }));
+    } catch (e) { await showError(e); }
+  };
+  const start = (dryRun) => {
+    if (!batch.running) batch.task = runBatch(dryRun);
+  };
+  $('batchCheck').onclick = () => start(true);
+  $('batchRun').onclick = () => start(false);
+  // Escape must not close the dialog under a running batch. The browser does not always
+  // let a cancel be refused (a second Escape with no click in between), so a dialog
+  // closed anyway is shown again.
+  const dlg = $('batchDlg');
+  dlg.oncancel = (ev) => { if (batch.running) ev.preventDefault(); };
+  batch.openList = null;
+  batch.openPassword = null;
+  const how = await new Promise((resolve) => {
+    dlg.onclose = () => {
+      if (batch.running) dlg.showModal();
+      else resolve(dlg.returnValue);
+    };
+    dlg.returnValue = '';
+    dlg.showModal();
+  });
+  // Nothing goes on until the batch is done with the images.
+  if (batch.task) await batch.task;
+  batch.task = null;
+  batch.data = gatherBatch();
+  $('batchPassword').value = '';
+  const list = how === 'open' ? batch.openList : null;
+  const password = batch.openPassword;
+  batch.openList = null;
+  batch.openPassword = null;
+  if (list) await openImage(list, null, null, password);
+}
+
 async function actionBootImage() {
   const entries = state.image.info.iso?.boot_entries ?? [];
   if (!entries.length) {
@@ -703,6 +1054,7 @@ async function actionDiff() {
   if (!dest) return;
   state.image = await invoke('make_differencing', { dest });
   state.partition = null;
+  state.member = null;
   state.dir = '';
   await refresh();
   const parentName = state.image.info.container.parent ? baseName(state.image.info.container.parent) : t('the parent');
@@ -966,6 +1318,7 @@ function enter(dir) {
 
 // Progress events from long drive operations show in the status bar.
 window.__TAURI__.event.listen('progress', ({ payload: p }) => {
+  if (p.phase === 'batch') return batchProgress(p);
   const v = { pct: p.total ? Math.floor((p.done * 100) / p.total) : 0, done: human(p.done), total: human(p.total) };
   if (p.phase === 'reading') setStatus(t('Reading {pct}% ({done} of {total})', v));
   else if (p.phase === 'writing') setStatus(t('Writing {pct}% ({done} of {total})', v));
@@ -1145,7 +1498,7 @@ function updateButtons() {
   document.querySelectorAll('[data-needs-writable]').forEach((b) => { b.disabled = !writable() || state.busy; });
   document.querySelectorAll('[data-needs-selection]').forEach((b) => { b.disabled ||= state.selected.size === 0; });
   $('btnRename').disabled ||= state.selected.size !== 1;
-  for (const id of ['btnNew', 'btnOpen', 'btnOpenDir', 'btnDrives', 'btnIso']) $(id).disabled = state.busy;
+  for (const id of ['btnNew', 'btnOpen', 'btnOpenDir', 'btnDrives', 'btnIso', 'btnBatch']) $(id).disabled = state.busy;
   const iso = has && state.image.info.iso;
   $('btnBootImage').hidden = !iso;
   for (const id of ['btnLabel', 'btnBoot', 'btnDefrag', 'btnFormat']) $(id).hidden = !!iso;
@@ -1160,6 +1513,7 @@ function updateButtons() {
   $('mnuTruncate').disabled = !(writable() && state.image.info.container.kind === 'raw' && !state.image.info.container.compression
     && state.image.info.layout.kind === 'BareVolume');
   $('partSel').disabled = state.busy;
+  $('memberSel').disabled = state.busy;
   $('forksWrap').hidden = !isHfs();
   $('forksSel').disabled = state.busy;
 }
@@ -1176,6 +1530,23 @@ function renderPartitions() {
     o.selected = state.image.info.partition?.index === p.index;
     sel.append(o);
   }
+}
+
+// The images of a list or archive (WIL, WLZ, ZIP, 7z…), when it holds two or more.
+function renderMembers() {
+  const c = state.image?.info.container;
+  const members = c?.members ?? [];
+  $('memberWrap').hidden = members.length < 2;
+  let current = /^\d+$/.test(state.member ?? '') ? Number(state.member) - 1 : members.indexOf(c?.member);
+  if (current < 0 || current >= members.length) current = 0;
+  $('memberSel').replaceChildren(...members.map((m, i) => {
+    const o = document.createElement('option');
+    o.value = String(i + 1);
+    o.textContent = `${i + 1}: ${baseName(m)}`;
+    o.title = m;
+    o.selected = i === current;
+    return o;
+  }));
 }
 
 function renderCrumbs() {
@@ -1230,6 +1601,7 @@ function render() {
   $('empty').hidden = has;
   $('files').hidden = !has;
   renderCrumbs();
+  renderMembers();
   renderPartitions();
   statusForImage();
   const tbody = $('rows');
@@ -1299,6 +1671,7 @@ $('btnFormat').onclick = () => run(actionFormat);
 $('btnBootImage').onclick = () => run(actionBootImage);
 $('btnSaveAs').onclick = () => run(actionSaveAs);
 $('btnIso').onclick = () => run(actionIso);
+$('btnBatch').onclick = () => run(actionBatch);
 $('btnInfo').onclick = () => run(actionInfo);
 $('btnProps').onclick = () => run(actionProps);
 
@@ -1336,7 +1709,23 @@ document.addEventListener('mousemove', (ev) => {
   run(dragOut);
 });
 document.addEventListener('mouseup', () => { drag.start = null; });
-$('partSel').onchange = () => run(() => openImage(state.image.path, Number($('partSel').value)));
+// When the choice cannot be opened (or its password prompt is cancelled), the selectors
+// go back to showing the image that is open.
+$('partSel').onchange = () => run(async () => {
+  try {
+    await openImage(state.image.path, Number($('partSel').value), state.member);
+  } finally {
+    renderPartitions();
+  }
+});
+$('memberSel').onchange = () => run(async () => {
+  try {
+    await openImage(state.image.path, null, $('memberSel').value);
+  } finally {
+    renderMembers();
+    renderPartitions();
+  }
+});
 document.querySelectorAll('input[name="newKind"]').forEach((r) => { r.onchange = syncNewDialog; });
 $('newMedia').onchange = syncNewDialog;
 $('newContainer').onchange = syncNewDialog;

@@ -80,6 +80,9 @@ pub(crate) struct CdDisk {
     file: File,
     kind: ContainerKind,
     track: Track,
+    /// Files read besides the one opened: a cue sheet's track file, an MDS's MDF (or the
+    /// MDS of an MDF opened on its own).
+    others: Vec<PathBuf>,
 }
 
 fn read_only() -> Error {
@@ -272,7 +275,17 @@ fn resolve_bin(cue: &Path, name: &str) -> Option<PathBuf> {
 
 impl CdDisk {
     fn new(file: File, kind: ContainerKind, track: Track) -> Self {
-        CdDisk { file, kind, track }
+        CdDisk {
+            file,
+            kind,
+            track,
+            others: Vec::new(),
+        }
+    }
+
+    fn reading(mut self, other: PathBuf) -> Self {
+        self.others.push(other);
+        self
     }
 
     pub(crate) fn open_cue(path: &Path, writable: bool) -> Result<Self> {
@@ -329,7 +342,7 @@ impl CdDisk {
         {
             track.user = u;
         }
-        Ok(Self::new(file, ContainerKind::Cue, track))
+        Ok(Self::new(file, ContainerKind::Cue, track).reading(bin))
     }
 
     /// A raw 2352/2448-byte BIN (or CloneCD IMG) opened without its cue sheet.
@@ -501,14 +514,14 @@ impl CdDisk {
         };
         let track = probe_track(&mut file, start, length, &[stride], true)?
             .ok_or_else(|| Error::Invalid("MDS track layout does not match the MDF".into()))?;
-        Ok(Self::new(file, ContainerKind::Mds, track))
+        Ok(Self::new(file, ContainerKind::Mds, track).reading(mdf))
     }
 
     /// An MDF opened on its own: use the MDS next to it, or recognise the sectors.
     pub(crate) fn open_mdf(path: &Path, writable: bool) -> Result<Option<Self>> {
         for mds in [path.with_extension("mds"), path.with_extension("MDS")] {
             if mds.is_file() {
-                return Self::open_mds(&mds, writable).map(Some);
+                return Self::open_mds(&mds, writable).map(|d| Some(d.reading(mds)));
             }
         }
         if writable {
@@ -675,6 +688,10 @@ impl Disk for CdDisk {
 
     fn info(&self) -> ContainerInfo {
         ContainerInfo::simple(self.kind, mode_name(&self.track), self.size())
+    }
+
+    fn backing_files(&self) -> Vec<PathBuf> {
+        self.others.clone()
     }
 }
 

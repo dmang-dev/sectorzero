@@ -81,6 +81,11 @@ pub(crate) struct Stream {
 }
 
 impl Stream {
+    /// The files the stream is read from.
+    pub(crate) fn files(&self) -> &[PathBuf] {
+        &self.parts
+    }
+
     pub(crate) fn new(parts: Vec<PathBuf>) -> io::Result<Stream> {
         let mut head = [0u8; 16];
         let n = File::open(&parts[0])?.read(&mut head)?;
