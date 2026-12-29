@@ -1,7 +1,7 @@
 {
   "name": "sectorzero-app",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "SectorZero desktop app (Tauri 2 shell over sectorzero-core).",
   "license": "MIT",
   "scripts": {

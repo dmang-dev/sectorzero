@@ -23,6 +23,12 @@ hardware damage or other harm from using it. The [MIT license](LICENSE) has the 
 
 See [RESEARCH.md](RESEARCH.md) for the feature survey, format notes and roadmap.
 
+## Download
+
+Installers for Windows and Linux, and the `s0` command-line tool, are on the
+[releases page](https://github.com/dmang-dev/sectorzero/releases). [CHANGELOG.md](CHANGELOG.md)
+says what is new in each version.
+
 ## Status
 
 Windows first. Linux builds come from CI; macOS and other platforms come later.
@@ -242,10 +248,12 @@ On Linux, `npx tauri build --bundles deb,appimage` builds the .deb and AppImage.
 
 `.github/workflows/release.yml` builds the Windows installers (x64, ARM64 and 32-bit x86), the
 Linux .deb and AppImage, and zipped `s0` CLI binaries, with SHA-256 checksums. All Windows builds
-need Windows 10 or later (Rust's minimum; the app also needs WebView2). To release, bump `version` in `Cargo.toml` and
-`app/src-tauri/tauri.conf.json`, then push a matching tag (`git tag v0.2.0 && git push origin v0.2.0`).
-The files land on a draft GitHub release to review and publish. Running the workflow by hand
-builds the same files as workflow artifacts without making a release.
+need Windows 10 or later (Rust's minimum; the app also needs WebView2). To release, bump
+`version` in `Cargo.toml`, `app/src-tauri/tauri.conf.json` and `app/package.json`, add the
+version's notes to `CHANGELOG.md`, then push a matching tag
+(`git tag v0.2.0 && git push origin v0.2.0`). The files land on a draft GitHub release to review
+and publish. Running the workflow by hand builds the same files as workflow artifacts without
+making a release.
 
 The release workflow refuses a tag that does not match those two versions.
 
