@@ -463,7 +463,7 @@ fn plan_wlz(
 }
 
 /// The text parts of a WLZ, all in one encoding: the list inside it (ANSI when every
-/// character of it fits, else UTF-8 with a BOM), and the archive comment and the member
+/// character of it fits, else UTF-8 without a BOM), and the archive comment and the member
 /// names in the same encoding (see [`zip::write_wlz`]).
 struct WlzTexts {
     wil: Vec<u8>,
@@ -575,7 +575,7 @@ pub(crate) fn copy_files(path: &Path) -> Vec<PathBuf> {
 /// unless `overwrite`, and a copy may not replace a file a source reads. When writing
 /// fails, the files and folders made so far are removed and the files replaced are put
 /// back. The list text is in the ANSI code page when every character fits, else UTF-8
-/// with a BOM.
+/// without a BOM.
 pub fn create_list(dest: &Path, sources: &[ListSource], opts: &ListOptions) -> Result<ListReport> {
     let plan = plan(dest, sources, opts)?;
     let comment = plan.comment;

@@ -11,8 +11,10 @@
 //! "ANSI" is the system's ANSI code page on Windows, and CP-1252 elsewhere or when the
 //! ANSI code page is UTF-8 (65001), so that bytes that are not UTF-8 still read and save
 //! back unchanged. A file is written back in the encoding it came in. A new file is ANSI
-//! when every character fits, else UTF-8 with a byte order mark (so it cannot be taken for
-//! ANSI when read back).
+//! when every character fits, else UTF-8 without a byte order mark: WinImage refuses a list
+//! that starts with one and drops the first section of such a batch file, while plain UTF-8
+//! still opens there (only the characters ANSI lacks show wrong). Valid UTF-8 reads back as
+//! UTF-8, except on a double-byte code page where it is also valid ANSI.
 
 use serde::{Deserialize, Serialize};
 
@@ -21,12 +23,12 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum TextEncoding {
     /// The Windows ANSI code page (CP-1252 on other systems). Plain ASCII counts as this.
-    /// Text that does not fit is written as UTF-8 with a byte order mark.
+    /// Text that does not fit is written as UTF-8 without a byte order mark.
     #[default]
     Ansi,
     /// UTF-8 without a byte order mark.
     Utf8,
-    /// UTF-8 with a byte order mark.
+    /// UTF-8 with a byte order mark (only kept for files that came with one).
     Utf8Bom,
 }
 
@@ -83,30 +85,24 @@ fn is_dbcs(cp: u32) -> bool {
 }
 
 /// Encode text as `encoding` gives; ANSI text with a character the code page lacks is
-/// written as UTF-8 with a byte order mark instead.
+/// written as UTF-8 (without a byte order mark) instead.
 pub(crate) fn encode(text: &str, encoding: TextEncoding) -> Vec<u8> {
     encode_as(text, encoding).0
 }
 
-/// [`encode`], and the encoding the bytes are in (`Utf8Bom` for ANSI text that did not
-/// fit).
+/// [`encode`], and the encoding the bytes are in (`Utf8` for ANSI text that did not fit).
 pub(crate) fn encode_as(text: &str, encoding: TextEncoding) -> (Vec<u8>, TextEncoding) {
     encode_in(acp(), text, encoding)
 }
 
 fn encode_in(cp: u32, text: &str, encoding: TextEncoding) -> (Vec<u8>, TextEncoding) {
-    let with_bom = || {
-        let mut v = BOM.to_vec();
-        v.extend_from_slice(text.as_bytes());
-        (v, TextEncoding::Utf8Bom)
-    };
+    let utf8 = || (text.as_bytes().to_vec(), TextEncoding::Utf8);
     match encoding {
-        TextEncoding::Ansi => match ansi_encode(cp, text) {
-            Some(b) => (b, TextEncoding::Ansi),
-            None => with_bom(),
-        },
-        TextEncoding::Utf8 => (text.as_bytes().to_vec(), TextEncoding::Utf8),
-        TextEncoding::Utf8Bom => with_bom(),
+        TextEncoding::Ansi => ansi_encode(cp, text)
+            .map(|b| (b, TextEncoding::Ansi))
+            .unwrap_or_else(utf8),
+        TextEncoding::Utf8 => utf8(),
+        TextEncoding::Utf8Bom => ([BOM, text.as_bytes()].concat(), TextEncoding::Utf8Bom),
     }
 }
 
@@ -310,14 +306,14 @@ mod tests {
         );
         assert_eq!(encode("abc", TextEncoding::Utf8Bom), b"\xEF\xBB\xBFabc");
         assert_eq!(encode("é", TextEncoding::Utf8), "é".as_bytes());
-        // Never lost: what ANSI cannot hold is written as UTF-8, with a BOM.
+        // Never lost: what ANSI cannot hold is written as UTF-8, without a BOM (WinImage
+        // cannot read a list or batch file that starts with one).
         let rare = "\u{1F4BE} disk";
-        let with_bom = [BOM, rare.as_bytes()].concat();
         assert_eq!(
             encode_as(rare, TextEncoding::Ansi),
-            (with_bom.clone(), TextEncoding::Utf8Bom)
+            (rare.as_bytes().to_vec(), TextEncoding::Utf8)
         );
-        assert_eq!(decode(&with_bom), (rare.into(), TextEncoding::Utf8Bom));
+        assert_eq!(decode(rare.as_bytes()), (rare.into(), TextEncoding::Utf8));
     }
 
     #[test]
@@ -341,7 +337,7 @@ mod tests {
             assert_eq!(encode_in(cp, &text, enc).0, b"[General]\r\nCaf\xE9");
             assert_eq!(
                 encode_in(cp, "\u{414}", TextEncoding::Ansi),
-                ([BOM, "\u{414}".as_bytes()].concat(), TextEncoding::Utf8Bom)
+                ("\u{414}".as_bytes().to_vec(), TextEncoding::Utf8)
             );
         }
     }

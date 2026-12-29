@@ -108,7 +108,7 @@ impl WinImageList {
     }
 
     /// [`WinImageList::to_text`] stored in [`WinImageList::encoding`] (ANSI for a new list,
-    /// UTF-8 with a BOM when the text does not fit the code page).
+    /// UTF-8 without a BOM when the text does not fit the code page).
     pub fn to_bytes(&self, embedded: bool) -> Vec<u8> {
         text::encode(&self.to_text(embedded), self.encoding)
     }

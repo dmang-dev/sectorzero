@@ -1,6 +1,7 @@
 //! The text encoding of lists, batch files and IMZ/WLZ archives: one encoding for the parts
-//! of a WLZ, comments and names kept byte for byte, s0's own UTF-8 marked with a BOM, and
-//! bracketed lines in comments.
+//! of a WLZ, comments and names kept byte for byte, s0's own UTF-8 written without a BOM
+//! (WinImage cannot read a list or batch file that starts with one), and bracketed lines in
+//! comments.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -127,8 +128,8 @@ fn utf8_flag(flags: u16) -> bool {
 }
 
 /// A WLZ's list, its comment and its member names share one encoding: ANSI (names without
-/// flag bit 11) when every character fits, else UTF-8 (the list with a BOM, the names with
-/// bit 11). Writing an image of the archive keeps the comment and the names byte for byte,
+/// flag bit 11) when every character fits, else UTF-8 (the list without a BOM, the names
+/// with bit 11). Writing an image of the archive keeps the comment and the names byte for byte,
 /// also when the archive is encrypted.
 #[test]
 fn wlz_parts_share_one_encoding_and_edits_keep_them() {
@@ -204,7 +205,7 @@ fn wlz_parts_share_one_encoding_and_edits_keep_them() {
         set_password(&wlz, None);
     }
 
-    // A name CP-1252 lacks: the list is UTF-8 with a BOM, the comment UTF-8 too, and the
+    // A name CP-1252 lacks: the list is UTF-8 without a BOM, the comment UTF-8 too, and the
     // names UTF-8 with bit 11.
     let wlz = base.join("\u{414}\u{438}\u{441}\u{43A}\u{438}.wlz");
     create_list(
@@ -224,7 +225,7 @@ fn wlz_parts_share_one_encoding_and_edits_keep_them() {
         "\u{414}\u{438}\u{441}\u{43A}\u{438}1.IMA".as_bytes()
     );
     let wil = &z.stored.last().unwrap().1;
-    assert!(wil.starts_with(BOM));
+    assert!(wil.starts_with(b"[Image]\r\n"));
     assert!(wil.ends_with("[Comment]\r\n\u{C9}t\u{E9}".as_bytes()));
     let (info, _) = probe(&wlz).unwrap();
     assert_eq!(info.comment.as_deref(), Some("\u{C9}t\u{E9}"));
@@ -258,10 +259,11 @@ fn imz_member_names_are_ansi_and_kept() {
     assert_eq!(read_file(&imz, None, "B.TXT"), b"b");
 }
 
-/// Text no ANSI code page holds makes a new list or batch file UTF-8 with a BOM, which
-/// reads back as UTF-8.
+/// Text no ANSI code page holds makes a new list or batch file UTF-8 without a BOM (which
+/// WinImage refuses in a list and lets drop a batch file's first section), and it reads
+/// back as UTF-8.
 #[test]
-fn s0_utf8_has_a_bom() {
+fn s0_utf8_has_no_bom() {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path();
     let srcs = two_floppies(base);
@@ -277,10 +279,10 @@ fn s0_utf8_has_a_bom() {
     )
     .unwrap();
     let bytes = fs::read(&wil).unwrap();
-    assert!(bytes.starts_with(BOM));
+    assert!(bytes.starts_with(b"[Image]\r\n"));
     let list = WinImageList::from_bytes(&bytes).unwrap();
     assert_eq!(list.comment, comment);
-    assert_eq!(list.encoding, TextEncoding::Utf8Bom);
+    assert_eq!(list.encoding, TextEncoding::Utf8);
 
     let b = BatchFile {
         target_comment: comment.into(),
@@ -288,10 +290,10 @@ fn s0_utf8_has_a_bom() {
     };
     assert_eq!(b.encoding, TextEncoding::Ansi);
     let bytes = b.to_bytes();
-    assert!(bytes.starts_with(BOM));
+    assert!(bytes.starts_with(b"[General]\r\n"));
     let back = BatchFile::parse(&bytes).unwrap();
     assert_eq!(back.target_comment, comment);
-    assert_eq!(back.encoding, TextEncoding::Utf8Bom);
+    assert_eq!(back.encoding, TextEncoding::Utf8);
     assert_eq!(back.to_bytes(), bytes);
 }
 

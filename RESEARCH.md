@@ -748,14 +748,30 @@ ASCII as ANSI; on a double-byte code page (932, 936, 949, 950) any text that is 
 ANSI, since many such strings are valid UTF-8 as well (GBK `系统` is `CF B5 CD B3`, which UTF-8
 reads as two Greek letters); then valid UTF-8 (a hand-edited file) as UTF-8, and anything else
 as ANSI. A loaded file is saved back in the encoding it came in. New lists and batch files are
-ANSI when every character fits, and otherwise UTF-8 with a BOM, so that they cannot be taken for
-ANSI when read back. A WLZ's embedded list, archive comment and member names share one encoding:
-the list is encoded once, and the comment and names follow it (ANSI names without
-general-purpose flag bit 11, UTF-8 names with it). Reading a ZIP, a name with bit 11 is UTF-8
-and any other name is read like list text. When SectorZero rewrites an IMZ or WLZ (to add,
-change or delete files), it keeps the archive comment and the image member's name byte for byte;
-only a new comment or name is encoded. Whether WinImage reads BOM-marked lists or ANSI member
-names with non-ASCII characters was not checked (no sample has non-ASCII text).
+ANSI when every character fits, and otherwise UTF-8 without a BOM, since WinImage cannot read
+files that start with one (see below); they read back as UTF-8, except on a double-byte code
+page when the bytes are also valid ANSI there. A WLZ's embedded list, archive comment and
+member names share one encoding: the list is encoded once, and the comment and names follow it
+(ANSI names without general-purpose flag bit 11, UTF-8 names with it). Reading a ZIP, a name
+with bit 11 is UTF-8 and any other name is read like list text. When SectorZero rewrites an IMZ
+or WLZ (to add, change or delete files), it keeps the archive comment and the image member's
+name byte for byte; only a new comment or name is encoded.
+
+WinImage 11 was checked against SectorZero-made files with non-ASCII text (2026-12-28). It reads
+list and batch text as ANSI only and knows nothing of UTF-8:
+- A WLZ with ANSI names, list and comment (`Données1.IMA` … and `Été` in CP-1252, flag bit 11
+  clear) shows the names and the comment correctly, and its disks extract byte for byte.
+- A standalone WIL that starts with a UTF-8 BOM is refused: "is not image file". The same file
+  without the BOM opens, and its UTF-8 comment shows as mojibake (`Ð”Ð¸Ñ…`).
+- A BWZ that starts with a BOM loads without a warning but loses its first section: the
+  `[General]` keys (source kind, target tick boxes) fall back to their defaults, while the later
+  sections load. Without the BOM every section loads.
+- A WLZ whose embedded list has a BOM still opens. WinImage takes the members from the ZIP
+  directory, the disks extract correctly, and the UTF-8 comment shows as mojibake.
+
+So SectorZero writes UTF-8 without a BOM: WinImage then opens every file and reads every
+section, and only the characters ANSI lacks show wrong. Re-checked with a list and a batch file
+SectorZero wrote that way (Cyrillic comments): both load completely.
 
 Naming, seen in the runs: the images of a set count up from the first name's trailing number
 (`SET1.IMA`, `SET2.IMA`, `SET3.IMA`); a first name without one is kept for the first disk and
